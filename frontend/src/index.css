@@ -1,20 +1,251 @@
 
 @import "tailwindcss";
 
+/* ================================
+   Theme Variables
+================================ */
+
 :root {
   font-family: Inter, system-ui, sans-serif;
-  color: #f8fafc;
-  background: #0b1020;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+
+  --accent: #8b5cf6;
+  --accent-hover: #7c3aed;
+
+  --background: #0b1020;
+  --surface: #11182b;
+  --surface-secondary: #0c1325;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --border: rgba(255, 255, 255, 0.06);
+
+  color: var(--text-primary);
+  background: var(--background);
 }
+
+/* Light Theme */
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
+
+  --background: #f8fafc;
+  --surface: #ffffff;
+  --surface-secondary: #f1f5f9;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --border: rgba(15, 23, 42, 0.09);
+}
+
+/* Dark Theme */
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --accent: #8b5cf6;
+  --accent-hover: #7c3aed;
+
+  --background: #0b1020;
+  --surface: #11182b;
+  --surface-secondary: #0c1325;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --border: rgba(255, 255, 255, 0.06);
+}
+
+/* ================================
+   Global Styles
+================================ */
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--background);
+  color: var(--text-primary);
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--background);
+  color: var(--text-primary);
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
 }
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: rgba(139, 92, 246, 0.25);
+}
+
+/* Smooth theme transitions */
+
+* {
+  transition-property: background-color, border-color, color;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* 
+@import "tailwindcss";
+
+
+:root {
+  font-family: Inter, system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+
+  --accent: #8b5cf6;
+  --accent-hover: #7c3aed;
+
+
+  --background: #0b1020;
+  --surface: #11182b;
+  --surface-secondary: #0c1325;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --border: rgba(255, 255, 255, 0.06);
+
+  color: var(--text-primary);
+  background: var(--background);
+}
+
+
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
+
+  --background: #f3f3f7;
+  --surface: #fafafd;
+  --surface-secondary: #ededf3;
+
+  --text-primary: #252438;
+  --text-secondary: #625f72;
+  --text-muted: #858295;
+
+  --border: rgba(40, 35, 70, 0.09);
+}
+
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --accent: #8b5cf6;
+  --accent-hover: #7c3aed;
+
+  --background: #0b1020;
+  --surface: #11182b;
+  --surface-secondary: #0c1325;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --border: rgba(255, 255, 255, 0.06);
+}
+
+
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--background);
+  color: var(--text-primary);
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--background);
+  color: var(--text-primary);
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: rgba(139, 92, 246, 0.22);
+}
+
+
+
+* {
+  transition-property: background-color, border-color, color;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+} */

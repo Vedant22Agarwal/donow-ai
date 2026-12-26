@@ -1,20 +1,88 @@
+import { Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
+import { Loader2 } from "lucide-react";
+
+import AppLayout from "./components/layout/AppLayout";
+import Dashboard from "./pages/dashboard/Dashboard";
+
+import Goals from "./pages/goals/Goals";
+import CreateGoal from "./pages/goals/CreateGoal";
+import GoalDetails from "./pages/goals/GoalDetails";
+import EditGoal from "./pages/goals/EditGoal";
+
+import Planner from "./pages/planner/Planner";
+import GeneratePlan from "./pages/planner/GeneratePlan";
+import PlanDetails from "./pages/planner/PlanDetails";
+
+import Focus from "./pages/focus/Focus";
+import Login from "./pages/auth/Login";
+import Signup from "./pages/auth/Signup";
+import { useAuth } from "./context/AuthContext";
+
+function AuthLoader() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#0b1020]">
+      <Loader2 className="animate-spin text-violet-500" size={32} />
+    </div>
+  );
+}
+
+function ProtectedRoute() {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) return <AuthLoader />;
+
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  return <Outlet />;
+}
+
+function GuestRoute() {
+  const { user, loading } = useAuth();
+
+  if (loading) return <AuthLoader />;
+
+  return user ? <Navigate to="/" replace /> : <Outlet />;
+}
+
+function Settings() {
+  return <div className="p-6 text-white">Settings page coming soon.</div>;
+}
 
 function App() {
   return (
-    <div className="min-h-screen bg-[#0b1020] text-white flex items-center justify-center">
-      <div className="text-center">
-        <h1 className="text-5xl font-bold tracking-tight">
-          DoNow <span className="text-violet-400">AI</span>
-        </h1>
-        <p className="mt-4 text-slate-400">
-          From intention to execution.
-        </p>
-        <button className="mt-8 rounded-xl bg-violet-600 px-6 py-3 font-medium hover:bg-violet-500 transition">
-          Get Started
-        </button>
-      </div>
-    </div>
-  )
+    <Routes>
+      {/* Public routes: only for logged-out users */}
+      <Route element={<GuestRoute />}>
+        <Route path="/login" element={<Login />} />
+        <Route path="/signup" element={<Signup />} />
+      </Route>
+
+      {/* Protected application routes */}
+      <Route element={<ProtectedRoute />}>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Dashboard />} />
+
+          <Route path="/goals" element={<Goals />} />
+          <Route path="/goals/new" element={<CreateGoal />} />
+          <Route path="/goals/:goalId" element={<GoalDetails />} />
+          <Route path="/goals/:goalId/edit" element={<EditGoal />} />
+
+          <Route path="/planner" element={<Planner />} />
+          <Route path="/planner/new" element={<GeneratePlan />} />
+          <Route path="/planner/:planId" element={<PlanDetails />} />
+
+          <Route path="/focus" element={<Focus />} />
+
+          <Route path="/settings" element={<Settings />} />
+        </Route>
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
 }
 
-export default App
+export default App;

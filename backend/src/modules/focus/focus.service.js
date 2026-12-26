@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Plan from "../planner/plan.model.js";
 import Task from "../tasks/task.model.js";
+import { syncPlanCompletion } from "../planner/plan-completion.service.js";
 
 const getSession = (plan, sessionId) => {
   const item = plan.schedule.id(sessionId);
@@ -20,19 +21,34 @@ const getElapsedMinutes = (startedAt, now = new Date()) => {
 };
 
 const recalculateTaskDuration = async (plan, task, dbSession) => {
-  const completedMinutes = plan.schedule
-    .filter(
-      (item) =>
-        item.type === "task" && item.task?.toString() === task._id.toString(),
-    )
-    .reduce((total, item) => total + (item.actualDuration || 0), 0);
+  const taskSessions = plan.schedule.filter(
+    (item) =>
+      item.type === "task" && item.task?.toString() === task._id.toString(),
+  );
+
+  const completedMinutes = taskSessions.reduce(
+    (total, item) => total + (item.actualDuration || 0),
+    0,
+  );
+
+  const hasStartedSession = taskSessions.some(
+    (item) =>
+      item.actualStartedAt ||
+      item.status === "active" ||
+      item.status === "completed" ||
+      (item.actualDuration || 0) > 0,
+  );
+
+  const allSessionsCompleted =
+    taskSessions.length > 0 &&
+    taskSessions.every((item) => item.status === "completed");
 
   task.actualDuration = completedMinutes;
 
-  if (task.actualDuration >= task.estimatedDuration) {
+  if (allSessionsCompleted) {
     task.status = "completed";
     task.completedAt = task.completedAt || new Date();
-  } else if (task.actualDuration > 0) {
+  } else if (hasStartedSession) {
     task.status = "in_progress";
     task.completedAt = null;
   } else {
@@ -41,22 +57,6 @@ const recalculateTaskDuration = async (plan, task, dbSession) => {
   }
 
   await task.save({ session: dbSession });
-};
-
-const updatePlanCompletion = async (plan, userId, dbSession) => {
-  const allTasks = await Task.find({
-    user: userId,
-    _id: { $in: plan.tasks },
-  }).session(dbSession);
-
-  const allTasksCompleted =
-    allTasks.length > 0 &&
-    allTasks.every((task) => task.status === "completed");
-
-  if (allTasksCompleted) {
-    plan.status = "completed";
-    plan.completedAt = new Date();
-  }
 };
 
 export const startSession = async (userId, planId, sessionId) => {
@@ -78,7 +78,6 @@ export const startSession = async (userId, planId, sessionId) => {
 
       const item = getSession(plan, sessionId);
 
-      // Fetch and validate the task first.
       const task = await Task.findOne({
         _id: item.task,
         user: userId,
@@ -88,7 +87,6 @@ export const startSession = async (userId, planId, sessionId) => {
         throw new Error("Task not found");
       }
 
-      // Prevent restarting completed or cancelled tasks.
       if (["completed", "cancelled"].includes(task.status)) {
         throw new Error("Cannot start a completed or cancelled task");
       }
@@ -101,7 +99,6 @@ export const startSession = async (userId, planId, sessionId) => {
         throw new Error("Cancelled sessions cannot be restarted");
       }
 
-      // Validate session status after task validation.
       if (item.status !== "scheduled") {
         throw new Error("Only scheduled sessions can be started");
       }
@@ -119,9 +116,11 @@ export const startSession = async (userId, planId, sessionId) => {
 
       item.status = "active";
       item.startedAt = now;
+
       if (!item.actualStartedAt) {
         item.actualStartedAt = now;
       }
+
       item.completedAt = null;
 
       plan.status = "active";
@@ -252,9 +251,10 @@ export const completeSession = async (userId, planId, sessionId) => {
 
       await recalculateTaskDuration(plan, task, dbSession);
 
-      // Mark the plan completed only when every task is completed.
-      await updatePlanCompletion(plan, userId, dbSession);
+      // Synchronize every plan containing this task.
+      const planUpdates = await syncPlanCompletion(userId, task._id, dbSession);
 
+      // Save the updated session schedule.
       await plan.save({ session: dbSession });
 
       result = {
@@ -265,6 +265,7 @@ export const completeSession = async (userId, planId, sessionId) => {
         taskActualDuration: task.actualDuration,
         taskStatus: task.status,
         planStatus: plan.status,
+        planUpdates,
       };
     });
 
@@ -278,7 +279,9 @@ export const getSessionTimerState = async (userId, planId, sessionId) => {
   const plan = await Plan.findOne({
     _id: planId,
     user: userId,
-    status: { $in: ["approved", "active", "paused", "completed"] },
+    status: {
+      $in: ["approved", "active", "paused", "completed"],
+    },
   });
 
   if (!plan) {
@@ -289,18 +292,13 @@ export const getSessionTimerState = async (userId, planId, sessionId) => {
 
   const now = new Date();
 
-  // Stored productive minutes from previous completed/paused runs.
   let elapsedMinutes = item.actualDuration || 0;
 
-  // Include the current active run without modifying the database.
   if (item.status === "active" && item.startedAt) {
     elapsedMinutes += getElapsedMinutes(item.startedAt, now);
   }
 
-  const remainingMinutes = Math.max(
-    0,
-    (item.duration || 0) - elapsedMinutes,
-  );
+  const remainingMinutes = Math.max(0, (item.duration || 0) - elapsedMinutes);
 
   return {
     planId: plan._id,

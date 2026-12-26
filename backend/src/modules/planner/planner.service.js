@@ -238,7 +238,7 @@ export const reschedulePlan = async (userId, planId, updates) => {
         .sort({ order: 1 })
         .session(session);
 
-      // Calculate work that still needs a NEW scheduled session.
+      // Calculate work that still needs a new scheduled session.
       const remainingTasks = allTasks
         .filter((task) => !["completed", "cancelled"].includes(task.status))
         .map((task) => {
@@ -269,8 +269,7 @@ export const reschedulePlan = async (userId, planId, updates) => {
         })
         .filter((task) => task.estimatedDuration > 0);
 
-      // Do not create duplicate sessions when preserved sessions
-      // already cover all remaining work.
+      // Default scheduling result when no new sessions are required.
       let schedulingResult = {
         success: true,
         schedule: [],
@@ -310,7 +309,7 @@ export const reschedulePlan = async (userId, planId, updates) => {
           );
         }
 
-        // Convert generated sessions into Plan entries.
+        // Validate generated task sessions.
         schedulingResult.schedule.forEach((item) => {
           if (item.type === "break") {
             return;
@@ -330,6 +329,7 @@ export const reschedulePlan = async (userId, planId, updates) => {
         remainingTasks.map((task) => [task.title, task]),
       );
 
+      // Convert generated sessions into Plan schedule entries.
       const newSchedule = schedulingResult.schedule.map((item) => {
         if (item.type === "break") {
           return {
@@ -412,6 +412,7 @@ export const reschedulePlan = async (userId, planId, updates) => {
         await task.save({ session });
       }
 
+      // Calculate preserved productive and break minutes.
       const preservedProductiveMinutes = preservedSchedule
         .filter((item) => item.type === "task")
         .reduce((sum, item) => {
@@ -429,10 +430,17 @@ export const reschedulePlan = async (userId, planId, updates) => {
         .filter((item) => item.type === "break")
         .reduce((sum, item) => sum + (item.duration || 0), 0);
 
+      // Fetch the goal title so the plan title stays synchronized.
+      const goal = await Goal.findById(plan.goal)
+        .select("title")
+        .session(session);
+
+      // Update plan settings and title.
       plan.durationDays = durationDays;
       plan.dailyAvailableMinutes = dailyAvailableMinutes;
       plan.workingDays = workingDays;
       plan.timezone = timezone;
+      plan.title = `${goal?.title || "Goal"} - ${durationDays}-day plan`;
       plan.schedule = updatedSchedule;
 
       plan.totalProductiveMinutes =
@@ -445,6 +453,7 @@ export const reschedulePlan = async (userId, planId, updates) => {
 
       result = {
         planId: plan._id,
+        title: plan.title,
         status: plan.status,
         durationDays: plan.durationDays,
         dailyAvailableMinutes: plan.dailyAvailableMinutes,

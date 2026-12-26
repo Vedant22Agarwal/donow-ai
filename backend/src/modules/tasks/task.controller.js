@@ -1,16 +1,10 @@
-
 import mongoose from "mongoose";
 import Task from "./task.model.js";
 import Goal from "../goals/goal.model.js";
 
 const allowedPriorities = ["low", "medium", "high", "urgent"];
 
-const allowedStatuses = [
-  "todo",
-  "in_progress",
-  "completed",
-  "cancelled",
-];
+const allowedStatuses = ["todo", "in_progress", "completed", "cancelled"];
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
 
@@ -68,10 +62,7 @@ export const createTask = async (req, res) => {
       });
     }
 
-    if (
-      !Number.isInteger(estimatedDuration) ||
-      estimatedDuration < 1
-    ) {
+    if (!Number.isInteger(estimatedDuration) || estimatedDuration < 1) {
       return res.status(400).json({
         success: false,
         message: "Estimated duration must be a positive integer",
@@ -240,6 +231,7 @@ export const getTaskById = async (req, res) => {
 
 // UPDATE TASK
 export const updateTask = async (req, res) => {
+  const dbSession = await mongoose.startSession();
   try {
     const { id } = req.params;
 
@@ -256,7 +248,6 @@ export const updateTask = async (req, res) => {
       "priority",
       "status",
       "estimatedDuration",
-      "actualDuration",
       "dueDate",
       "scheduledAt",
       "order",
@@ -270,7 +261,7 @@ export const updateTask = async (req, res) => {
       }
     }
 
-    if (Object.keys(updates).length === 0) {
+    if (!Object.keys(updates).length) {
       return res.status(400).json({
         success: false,
         message: "No valid fields provided for update",
@@ -279,11 +270,9 @@ export const updateTask = async (req, res) => {
 
     if (
       updates.title !== undefined &&
-      (
-        typeof updates.title !== "string" ||
+      (typeof updates.title !== "string" ||
         !updates.title.trim() ||
-        updates.title.trim().length > 200
-      )
+        updates.title.trim().length > 200)
     ) {
       return res.status(400).json({
         success: false,
@@ -293,10 +282,8 @@ export const updateTask = async (req, res) => {
 
     if (
       updates.description !== undefined &&
-      (
-        typeof updates.description !== "string" ||
-        updates.description.length > 2000
-      )
+      (typeof updates.description !== "string" ||
+        updates.description.length > 2000)
     ) {
       return res.status(400).json({
         success: false,
@@ -326,10 +313,8 @@ export const updateTask = async (req, res) => {
 
     if (
       updates.estimatedDuration !== undefined &&
-      (
-        !Number.isInteger(updates.estimatedDuration) ||
-        updates.estimatedDuration < 1
-      )
+      (!Number.isInteger(updates.estimatedDuration) ||
+        updates.estimatedDuration < 1)
     ) {
       return res.status(400).json({
         success: false,
@@ -338,24 +323,8 @@ export const updateTask = async (req, res) => {
     }
 
     if (
-      updates.actualDuration !== undefined &&
-      (
-        !Number.isInteger(updates.actualDuration) ||
-        updates.actualDuration < 0
-      )
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid actual duration",
-      });
-    }
-
-    if (
       updates.order !== undefined &&
-      (
-        !Number.isInteger(updates.order) ||
-        updates.order < 0
-      )
+      (!Number.isInteger(updates.order) || updates.order < 0)
     ) {
       return res.status(400).json({
         success: false,
@@ -381,48 +350,52 @@ export const updateTask = async (req, res) => {
       updates.description = updates.description.trim();
     }
 
-    const existingTask = await Task.findOne({
-      _id: id,
-      user: req.user._id,
-    });
+    let updatedTask;
 
-    if (!existingTask) {
-      return res.status(404).json({
-        success: false,
-        message: "Task not found",
-      });
-    }
-
-    if (updates.status === "completed") {
-      updates.completedAt = existingTask.completedAt || new Date();
-    } else if (updates.status !== undefined) {
-      updates.completedAt = null;
-    }
-
-    const task = await Task.findOneAndUpdate(
-      {
+    await dbSession.withTransaction(async () => {
+      const task = await Task.findOne({
         _id: id,
         user: req.user._id,
-      },
-      updates,
-      {
-        new: true,
-        runValidators: true,
+      }).session(dbSession);
+
+      if (!task) {
+        throw new Error("Task not found");
       }
-    );
+
+      Object.assign(task, updates);
+
+      if (updates.status === "completed") {
+        task.completedAt = task.completedAt || new Date();
+      } else if (updates.status !== undefined) {
+        task.completedAt = null;
+      }
+
+      await task.save({ session: dbSession });
+
+      if (updates.status !== undefined) {
+        const { syncPlanCompletion } =
+          await import("../planner/plan-completion.service.js");
+
+        await syncPlanCompletion(req.user._id, task._id, dbSession);
+      }
+
+      updatedTask = task;
+    });
 
     return res.status(200).json({
       success: true,
       message: "Task updated successfully",
-      task,
+      task: updatedTask,
     });
   } catch (error) {
     console.error("Update task error:", error);
 
-    return res.status(500).json({
+    return res.status(error.message === "Task not found" ? 404 : 500).json({
       success: false,
-      message: "Failed to update task",
+      message: error.message || "Failed to update task",
     });
+  } finally {
+    await dbSession.endSession();
   }
 };
 
