@@ -4,6 +4,7 @@ import {
   approvePlanController,
   getPlans,
   getPlanById,
+  reschedulePlanController,
 } from "./planner.controller.js";
 import protect from "../../middleware/auth.middleware.js";
 
@@ -14,6 +15,7 @@ router.use(protect);
 
 router.post("/generate", createPlan);
 router.post("/:planId/approve", approvePlanController);
+router.patch("/:planId/reschedule", reschedulePlanController);
 router.get("/", getPlans);
 router.get("/:planId", getPlanById);
 

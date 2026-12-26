@@ -1,14 +1,14 @@
 import mongoose from "mongoose";
 
-import { createPlanSchema } from "./planner.validator.js";
-import { generatePlan } from "./planner.service.js";
-import { approvePlan } from "./planner.approval.service.js";
+import { createPlanSchema, updatePlanSchema } from "./planner.validator.js";
 
+import { generatePlan, reschedulePlan } from "./planner.service.js";
+
+import { approvePlan } from "./planner.approval.service.js";
 import Plan from "./plan.model.js";
 
 export const createPlan = async (req, res) => {
   try {
-    // 1. Validate request body.
     const validation = createPlanSchema.safeParse(req.body);
 
     if (!validation.success) {
@@ -22,20 +22,15 @@ export const createPlan = async (req, res) => {
       });
     }
 
-    // 2. Generate and save proposed plan as draft.
     const plan = await generatePlan(req.user._id, validation.data);
 
-    // 3. Return proposed plan.
     return res.status(201).json({
       success: true,
       message: "Plan generated successfully",
       plan,
     });
   } catch (error) {
-    console.error("\n========== PLANNER ERROR ==========");
-    console.error("Message:", error.message);
-    console.error("Stack:", error.stack);
-    console.error("===================================\n");
+    console.error("Planner error:", error);
 
     if (error.message === "Active goal not found") {
       return res.status(404).json({
@@ -72,7 +67,6 @@ export const approvePlanController = async (req, res) => {
   try {
     const { planId } = req.params;
 
-    // 1. Validate plan ID.
     if (!mongoose.Types.ObjectId.isValid(planId)) {
       return res.status(400).json({
         success: false,
@@ -80,20 +74,15 @@ export const approvePlanController = async (req, res) => {
       });
     }
 
-    // 2. Approve plan and create Task documents.
     const result = await approvePlan(req.user._id, planId);
 
-    // 3. Return approval result.
     return res.status(200).json({
       success: true,
       message: "Plan approved successfully",
       plan: result,
     });
   } catch (error) {
-    console.error("\n========== PLAN APPROVAL ERROR ==========");
-    console.error("Message:", error.message);
-    console.error("Stack:", error.stack);
-    console.error("=========================================\n");
+    console.error("Plan approval error:", error);
 
     if (error.message === "Plan not found") {
       return res.status(404).json({
@@ -124,7 +113,6 @@ export const getPlans = async (req, res) => {
   try {
     const { status, page = 1, limit = 10 } = req.query;
 
-    // 1. Validate pagination.
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
 
@@ -141,7 +129,6 @@ export const getPlans = async (req, res) => {
       });
     }
 
-    // 2. Build query.
     const query = {
       user: req.user._id,
     };
@@ -166,7 +153,6 @@ export const getPlans = async (req, res) => {
       query.status = status;
     }
 
-    // 3. Fetch plans and total count.
     const skip = (pageNumber - 1) * limitNumber;
 
     const [plans, totalPlans] = await Promise.all([
@@ -184,7 +170,6 @@ export const getPlans = async (req, res) => {
       Plan.countDocuments(query),
     ]);
 
-    // 4. Return results.
     return res.status(200).json({
       success: true,
       message: "Plans retrieved successfully",
@@ -247,6 +232,60 @@ export const getPlanById = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to retrieve plan",
+    });
+  }
+};
+
+export const reschedulePlanController = async (req, res) => {
+  try {
+    const { planId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(planId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid plan ID",
+      });
+    }
+
+    const validation = updatePlanSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: validation.error.issues.map((issue) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const result = await reschedulePlan(req.user._id, planId, validation.data);
+
+    return res.status(200).json({
+      success: true,
+      message: "Plan rescheduled successfully",
+      plan: result,
+    });
+  } catch (error) {
+    console.error("Reschedule plan error:", error);
+
+    const clientErrors = [
+      "Plan not found",
+      "Only approved, active, or paused plans can be rescheduled",
+      "No pending tasks available for rescheduling",
+    ];
+
+    if (clientErrors.includes(error.message)) {
+      return res.status(error.message === "Plan not found" ? 404 : 400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to reschedule plan",
     });
   }
 };

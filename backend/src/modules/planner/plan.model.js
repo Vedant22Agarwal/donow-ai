@@ -68,6 +68,34 @@ const scheduleItemSchema = new mongoose.Schema(
       type: String,
       enum: ["urgent", "high", "medium", "low"],
     },
+
+    status: {
+      type: String,
+      enum: ["scheduled", "active", "completed", "cancelled"],
+      default: "scheduled",
+    },
+
+    startedAt: {
+      type: Date,
+      default: null,
+    },
+
+    actualStartedAt: {
+      type: Date,
+      default: null,
+    },
+
+    completedAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Accumulated actual time for this session.
+    actualDuration: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   { _id: true },
 );
@@ -127,13 +155,11 @@ const planSchema = new mongoose.Schema(
       trim: true,
     },
 
-    // AI-generated tasks waiting for approval.
     proposedTasks: {
       type: [proposedTaskSchema],
       default: [],
     },
 
-    // Actual Task documents created after approval.
     tasks: [
       {
         type: mongoose.Schema.Types.ObjectId,
@@ -141,7 +167,6 @@ const planSchema = new mongoose.Schema(
       },
     ],
 
-    // Individual scheduled sessions and breaks.
     schedule: {
       type: [scheduleItemSchema],
       default: [],
@@ -165,7 +190,17 @@ const planSchema = new mongoose.Schema(
       default: "draft",
     },
 
+    startedAt: {
+      type: Date,
+      default: null,
+    },
+
     approvedAt: {
+      type: Date,
+      default: null,
+    },
+
+    completedAt: {
       type: Date,
       default: null,
     },
