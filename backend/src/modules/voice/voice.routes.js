@@ -5,6 +5,8 @@ import {
   transcribeAudioController,
   generateSpeechController,
 } from "./voice.controller.js";
+import { translateTextController } from "./translation.controller.js";
+import { dictateAudioController } from "./dictate.controller.js";
 
 const router = express.Router();
 
@@ -40,6 +42,13 @@ router.post(
   upload.single("audio"),
   transcribeAudioController
 );
+router.post(
+  "/dictate",
+  upload.single("audio"),
+  dictateAudioController
+);
+
 router.post("/synthesize", generateSpeechController);
+router.post("/translate", translateTextController);
 
 export default router;
