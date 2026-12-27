@@ -5,6 +5,7 @@ import goalRoutes from "../modules/goals/goal.routes.js";
 import taskRoutes from "../modules/tasks/task.routes.js";
 import plannerRoutes from "../modules/planner/planner.routes.js";
 import focusRoutes from "../modules/focus/focus.routes.js";
+import voiceRoutes from "../modules/voice/voice.routes.js";
 
 const router = express.Router();
 
@@ -16,5 +17,8 @@ router.use("/goals", goalRoutes);
 router.use("/tasks", taskRoutes);
 router.use("/planner", plannerRoutes);
 router.use("/focus", focusRoutes);
+
+
+router.use("/voice",voiceRoutes);
 
 export default router;

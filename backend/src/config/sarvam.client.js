@@ -2,7 +2,7 @@
 const SARVAM_API_URL =
   "https://api.sarvam.ai/v2/chat/completions";
 
-const SARVAM_MODEL =
+const DEFAULT_MODEL =
   process.env.SARVAM_MODEL || "sarvam-105b";
 
 export const generateChatCompletion = async (
@@ -17,13 +17,34 @@ export const generateChatCompletion = async (
 
   try {
     const requestBody = {
-      model: SARVAM_MODEL,
+      model: options.model || DEFAULT_MODEL,
       messages,
+
       temperature: options.temperature ?? 0.2,
       max_tokens: options.maxTokens ?? 4000,
-      reasoning_effort: options.reasoningEffort ?? null,
+
+      ...(options.reasoningEffort !== undefined && {
+        reasoning_effort: options.reasoningEffort,
+      }),
+
       ...(options.responseFormat && {
         response_format: options.responseFormat,
+      }),
+
+      ...(options.topK !== undefined && {
+        top_k: options.topK,
+      }),
+
+      ...(options.repetitionPenalty !== undefined && {
+        repetition_penalty: options.repetitionPenalty,
+      }),
+
+      ...(options.tools && {
+        tools: options.tools,
+      }),
+
+      ...(options.toolChoice && {
+        tool_choice: options.toolChoice,
       }),
     };
 
@@ -34,7 +55,7 @@ export const generateChatCompletion = async (
         "api-subscription-key": apiKey,
       },
       body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(options.timeout ?? 60000),
     });
 
     const data = await response.json();
@@ -54,19 +75,13 @@ export const generateChatCompletion = async (
     const message = choice?.message;
     const content = message?.content;
 
-    console.log("Sarvam generation diagnostics:", {
-      finishReason: choice?.finish_reason,
-      usage: data.usage,
-      hasContent: Boolean(content),
-    });
-
     if (choice?.finish_reason === "length") {
       throw new Error(
         "Sarvam response was truncated because the token limit was reached"
       );
     }
 
-    if (!content) {
+    if (typeof content !== "string" || !content.trim()) {
       throw new Error("Sarvam returned an empty response");
     }
 

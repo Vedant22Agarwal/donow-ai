@@ -1,4 +1,3 @@
-
 import { COOKIE_NAME, verifyToken } from "../utils/token.js";
 import User from "../modules/users/user.model.js";
 
