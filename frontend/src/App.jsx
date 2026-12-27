@@ -13,6 +13,8 @@ import Planner from "./pages/planner/Planner";
 import GeneratePlan from "./pages/planner/GeneratePlan";
 import PlanDetails from "./pages/planner/PlanDetails";
 
+import Assistant from "./pages/assistant/Assistant";
+
 import Focus from "./pages/focus/Focus";
 import Login from "./pages/auth/Login";
 import Signup from "./pages/auth/Signup";
@@ -75,6 +77,8 @@ function App() {
           <Route path="/planner/:planId" element={<PlanDetails />} />
 
           <Route path="/focus" element={<Focus />} />
+          
+          <Route path="/assistant" element={<Assistant />} />
 
           <Route path="/settings" element={<Settings />} />
         </Route>
