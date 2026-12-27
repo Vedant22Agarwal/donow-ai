@@ -8,6 +8,7 @@ import {
   getConversationById,
   deleteConversation,
 } from "./assistant.controller.js";
+import { evaluateDecisionController } from "./prism.controller.js";
 
 const router = express.Router();
 
@@ -17,5 +18,7 @@ router.post("/message", sendMessage);
 router.get("/conversations", getConversations);
 router.get("/conversations/:conversationId", getConversationById);
 router.delete("/conversations/:conversationId", deleteConversation);
+
+router.post("/evaluate", evaluateDecisionController);
 
 export default router;
