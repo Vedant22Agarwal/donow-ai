@@ -1,26 +1,27 @@
 import { Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 
-import AppLayout from "./components/layout/AppLayout";
-import Dashboard from "./pages/dashboard/Dashboard";
+import AppLayout from "./components/layout/AppLayout.jsx";
+import Dashboard from "./pages/dashboard/Dashboard.jsx";
 
-import Goals from "./pages/goals/Goals";
-import CreateGoal from "./pages/goals/CreateGoal";
-import GoalDetails from "./pages/goals/GoalDetails";
-import EditGoal from "./pages/goals/EditGoal";
+import Goals from "./pages/goals/Goals.jsx";
+import CreateGoal from "./pages/goals/CreateGoal.jsx";
+import GoalDetails from "./pages/goals/GoalDetails.jsx";
+import EditGoal from "./pages/goals/EditGoal.jsx";
 
-import Planner from "./pages/planner/Planner";
-import GeneratePlan from "./pages/planner/GeneratePlan";
-import PlanDetails from "./pages/planner/PlanDetails";
+import Planner from "./pages/planner/Planner.jsx";
+import GeneratePlan from "./pages/planner/GeneratePlan.jsx";
+import PlanDetails from "./pages/planner/PlanDetails.jsx";
 
-import Assistant from "./pages/assistant/Assistant";
-import Documents from "./pages/documents/Documents";
+import Assistant from "./pages/assistant/Assistant.jsx";
+import Documents from "./pages/documents/Documents.jsx";
+import VoiceAgent from "./components/voice/VoiceAgent.jsx";
 
-import Focus from "./pages/focus/Focus";
+import Focus from "./pages/focus/Focus.jsx";
 
-import Login from "./pages/auth/Login";
-import Signup from "./pages/auth/Signup";
-import { useAuth } from "./context/AuthContext";
+import Login from "./pages/auth/Login.jsx";
+import Signup from "./pages/auth/Signup.jsx";
+import { useAuth } from "./context/AuthContext.jsx";
 
 function AuthLoader() {
   return (
@@ -82,6 +83,7 @@ function App() {
           <Route path="/focus" element={<Focus />} />
           
           <Route path="/assistant" element={<Assistant />} />
+          <Route path="/voice-test" element={<VoiceAgent />} />
 
           <Route path="/documents" element={<Documents />} />
           

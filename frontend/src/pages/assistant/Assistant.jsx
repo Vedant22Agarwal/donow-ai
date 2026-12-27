@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, Menu, X, Sparkles, AlertCircle, Loader2 } from "lucide-react";
+import {
+  Bot,
+  Menu,
+  X,
+  Plus,
+  Sparkles,
+  AlertCircle,
+  Loader2,
+} from "lucide-react";
 
 import ChatMessage from "./ChatMessage.jsx";
 import ChatInput from "./ChatInput.jsx";
@@ -25,23 +33,27 @@ const Assistant = () => {
   const [isSending, setIsSending] = useState(false);
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
   const [error, setError] = useState("");
-
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const messagesEndRef = useRef(null);
+  const messagesContainerRef = useRef(null);
   const requestIdRef = useRef(0);
   const audioRequestIdRef = useRef(0);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "end",
-    });
-  };
+  const scrollToBottom = useCallback(() => {
+    const container = messagesContainerRef.current;
+
+    if (container) {
+      container.scrollTo({
+        top: container.scrollHeight,
+        behavior: "smooth",
+      });
+    }
+  }, []);
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, isSending]);
+  }, [messages, isSending, scrollToBottom]);
 
   const handleStopAudio = () => {
     audioRequestIdRef.current += 1;
@@ -58,7 +70,6 @@ const Assistant = () => {
       setConversations(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Unable to load conversations:", err);
-
       setError(err.response?.data?.message || "Unable to load conversations.");
     } finally {
       setIsLoadingConversations(false);
@@ -69,7 +80,6 @@ const Assistant = () => {
     loadConversations();
   }, [loadConversations]);
 
-  // Stop audio when leaving the page.
   useEffect(() => {
     return () => {
       audioRequestIdRef.current += 1;
@@ -77,10 +87,8 @@ const Assistant = () => {
     };
   }, []);
 
-  // New conversation
   const handleNewConversation = () => {
     requestIdRef.current += 1;
-
     handleStopAudio();
 
     setActiveConversationId(null);
@@ -91,7 +99,6 @@ const Assistant = () => {
     setSidebarOpen(false);
   };
 
-  // Select existing conversation
   const handleSelectConversation = async (conversationId) => {
     if (conversationId === activeConversationId) {
       setSidebarOpen(false);
@@ -105,6 +112,7 @@ const Assistant = () => {
     setActiveConversationId(conversationId);
     setMessages([]);
     setError("");
+    setIsSending(false);
     setIsLoadingMessages(true);
     setSidebarOpen(false);
 
@@ -120,7 +128,7 @@ const Assistant = () => {
       console.error("Unable to load conversation:", err);
 
       setError(
-        err.response?.data?.message || "Unable to open this conversation.",
+        err.response?.data?.message || "Unable to open this conversation."
       );
     } finally {
       if (requestId === requestIdRef.current) {
@@ -129,7 +137,6 @@ const Assistant = () => {
     }
   };
 
-  // Send message
   const handleSendMessage = async (message) => {
     if (!message.trim() || isSending) return;
 
@@ -165,7 +172,6 @@ const Assistant = () => {
       };
 
       setActiveConversationId(data.conversationId);
-
       setMessages((previous) => [...previous, assistantMessage]);
 
       await loadConversations();
@@ -175,12 +181,12 @@ const Assistant = () => {
       console.error("Assistant message failed:", err);
 
       setMessages((previous) =>
-        previous.filter((item) => item._id !== optimisticMessage._id),
+        previous.filter((item) => item._id !== optimisticMessage._id)
       );
 
       setError(
         err.response?.data?.message ||
-          "Something went wrong. Please try sending your message again.",
+          "Something went wrong. Please try sending your message again."
       );
     } finally {
       if (requestId === requestIdRef.current) {
@@ -189,13 +195,10 @@ const Assistant = () => {
     }
   };
 
-  // Generate and play assistant speech.
   const handlePlayAudio = async (text, messageId) => {
     const requestId = ++audioRequestIdRef.current;
 
-    // Stop any previous playback.
     stopAudio();
-
     setSpeakingMessageId(messageId);
 
     try {
@@ -204,14 +207,13 @@ const Assistant = () => {
         languageCode: "en-IN",
       });
 
-      // Ignore stale requests.
       if (requestId !== audioRequestIdRef.current) return;
 
       await playBase64Audio(audioData.audio, audioData.format);
-    } catch (error) {
+    } catch (err) {
       if (requestId === audioRequestIdRef.current) {
-        console.error("Audio playback failed:", error);
-        setError(error.message || "Unable to play audio.");
+        console.error("Audio playback failed:", err);
+        setError(err.message || "Unable to play audio.");
       }
     } finally {
       if (requestId === audioRequestIdRef.current) {
@@ -220,18 +222,16 @@ const Assistant = () => {
     }
   };
 
-  // Delete conversation
   const handleDeleteConversation = async (conversationId) => {
     try {
       await deleteAssistantConversation(conversationId);
 
       setConversations((previous) =>
-        previous.filter((conversation) => conversation._id !== conversationId),
+        previous.filter((conversation) => conversation._id !== conversationId)
       );
 
       if (activeConversationId === conversationId) {
         requestIdRef.current += 1;
-
         handleStopAudio();
 
         setActiveConversationId(null);
@@ -245,39 +245,36 @@ const Assistant = () => {
 
       setError(
         err.response?.data?.message ||
-          "Unable to delete conversation. Please try again.",
+          "Unable to delete conversation. Please try again."
       );
 
       throw err;
     }
   };
 
-  return (
-    <div className="flex h-full min-h-0 w-full overflow-hidden bg-[var(--surface)]">
-      {/* Desktop Conversation Sidebar */}
-      <div className="hidden w-72 shrink-0 md:flex">
-        <ConversationSidebar
-          conversations={conversations}
-          activeConversationId={activeConversationId}
-          onSelect={handleSelectConversation}
-          onNew={handleNewConversation}
-          isLoading={isLoadingConversations}
-          onDelete={handleDeleteConversation}
-        />
-      </div>
+  const sidebar = (
+    <ConversationSidebar
+      conversations={conversations}
+      activeConversationId={activeConversationId}
+      onSelect={handleSelectConversation}
+      onNew={handleNewConversation}
+      isLoading={isLoadingConversations}
+      onDelete={handleDeleteConversation}
+    />
+  );
 
-      {/* Mobile Sidebar */}
+  return (
+    <div className="flex h-full min-h-0 w-full overflow-hidden bg-[var(--surface)] text-[var(--text-primary)]">
+      {/* Desktop conversation sidebar */}
+      <aside className="hidden h-full min-h-0 w-72 shrink-0 border-r border-[var(--border)] md:flex [&>*]:w-full">
+        {sidebar}
+      </aside>
+
+      {/* Mobile conversation sidebar */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
-          <div className="w-[min(85%,320px)]">
-            <ConversationSidebar
-              conversations={conversations}
-              activeConversationId={activeConversationId}
-              onSelect={handleSelectConversation}
-              onNew={handleNewConversation}
-              isLoading={isLoadingConversations}
-              onDelete={handleDeleteConversation}
-            />
+          <div className="h-full w-[min(85%,320px)] bg-[var(--surface)] shadow-2xl [&>*]:h-full [&>*]:w-full">
+            {sidebar}
           </div>
 
           <button
@@ -289,9 +286,8 @@ const Assistant = () => {
         </div>
       )}
 
-      {/* Main Chat Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Header */}
+      {/* Main chat area */}
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-3 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -313,8 +309,8 @@ const Assistant = () => {
               </h1>
 
               <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Your execution assistant
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                <span className="truncate">Your execution assistant</span>
               </p>
             </div>
           </div>
@@ -323,45 +319,52 @@ const Assistant = () => {
             type="button"
             onClick={handleNewConversation}
             title="New conversation"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] transition hover:bg-[var(--surface-secondary)] hover:text-violet-500 md:hidden"
+            aria-label="New conversation"
+            className="ml-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] transition hover:bg-[var(--surface-secondary)] hover:text-violet-500 md:hidden"
           >
-            <X size={18} />
+            <Plus size={18} />
           </button>
 
-          <div className="hidden items-center gap-2 rounded-full border border-violet-500/20 bg-violet-500/5 px-3 py-1.5 text-xs font-medium text-violet-500 sm:flex">
+          <div className="ml-3 hidden shrink-0 items-center gap-2 rounded-full border border-violet-500/20 bg-violet-500/5 px-3 py-1.5 text-xs font-medium text-violet-500 sm:flex">
             <Sparkles size={13} />
             Sarvam AI
           </div>
         </header>
 
-        {/* Error Message */}
         {error && (
-          <div className="mx-3 mt-3 flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2.5 text-sm text-red-500 sm:mx-5">
+          <div
+            role="alert"
+            className="mx-3 mt-3 flex shrink-0 items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2.5 text-sm text-red-500 sm:mx-5"
+          >
             <AlertCircle size={17} className="mt-0.5 shrink-0" />
 
-            <p className="flex-1">{error}</p>
+            <p className="min-w-0 flex-1 break-words">{error}</p>
 
             <button
               type="button"
               onClick={() => setError("")}
               aria-label="Dismiss error"
+              className="shrink-0 rounded-md p-0.5 hover:bg-red-500/10"
             >
               <X size={16} />
             </button>
           </div>
         )}
 
-        {/* Messages */}
-        <main className="min-h-0 flex-1 overflow-y-auto px-3 py-5 sm:px-5 sm:py-6">
-          <div className="mx-auto flex max-w-4xl flex-col gap-5">
+        {/* Scrollable messages area */}
+        <main
+          ref={messagesContainerRef}
+          className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-5 sm:px-5 sm:py-6"
+        >
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
             {isLoadingMessages ? (
               <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
                 <Loader2 size={18} className="animate-spin" />
                 Loading conversation...
               </div>
             ) : messages.length === 0 ? (
-              <div className="flex min-h-[350px] flex-col items-center justify-center px-4 text-center">
-                <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-600/10 text-violet-500">
+              <div className="flex min-h-[min(350px,60dvh)] flex-col items-center justify-center px-4 text-center">
+                <div className="mb-5 flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-violet-600/10 text-violet-500">
                   <Bot size={32} />
                 </div>
 
@@ -386,7 +389,7 @@ const Assistant = () => {
                       type="button"
                       onClick={() => handleSendMessage(suggestion)}
                       disabled={isSending}
-                      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-3 text-left text-xs text-[var(--text-secondary)] transition hover:border-violet-500/40 hover:bg-violet-500/5 hover:text-violet-500 disabled:opacity-50"
+                      className="min-h-12 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-left text-sm text-[var(--text-secondary)] transition hover:border-violet-500/40 hover:bg-violet-500/5 hover:text-violet-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500 active:scale-[0.98] disabled:opacity-50"
                     >
                       {suggestion}
                     </button>
@@ -407,7 +410,7 @@ const Assistant = () => {
 
             {isSending && (
               <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-600/10 text-violet-500">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-600/10 text-violet-500">
                   <Bot size={19} />
                 </div>
 
@@ -422,12 +425,14 @@ const Assistant = () => {
           </div>
         </main>
 
-        {/* Chat Input */}
-        <ChatInput
-          onSend={handleSendMessage}
-          isLoading={isSending}
-          disabled={isLoadingMessages}
-        />
+        {/* Fixed bottom chat input */}
+        <div className="w-full shrink-0 border-t border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)]">
+          <ChatInput
+            onSend={handleSendMessage}
+            isLoading={isSending}
+            disabled={isLoadingMessages}
+          />
+        </div>
       </div>
     </div>
   );
