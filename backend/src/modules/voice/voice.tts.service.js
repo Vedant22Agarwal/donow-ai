@@ -19,7 +19,7 @@ const SUPPORTED_LANGUAGES = [
 // We can expand these using the official v4 voice catalogue.
 const DEFAULT_SPEAKERS = {
   "en-IN": "simran_en_customer",
-  "hi-IN": "simran_hi_customer",
+  "hi-IN": "simran_hi_assistant",
 };
 
 export const generateSpeech = async (text, options = {}) => {
@@ -43,16 +43,13 @@ export const generateSpeech = async (text, options = {}) => {
     throw new Error("Unsupported TTS language");
   }
 
-  const speaker =
-    options.speaker ||
-    DEFAULT_SPEAKERS[languageCode] ||
-    "shubh_enhi_ads";
+  const speaker = options.speaker;
 
   const requestBody = {
     model: process.env.SARVAM_TTS_MODEL || "bulbul:v4-flash",
     text: text.trim(),
     language_code: languageCode,
-    speaker,
+     ...(speaker && { speaker }),
     output_audio_codec: "wav",
     pace: options.pace ?? 1.0,
   };

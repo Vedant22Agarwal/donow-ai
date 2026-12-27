@@ -16,3 +16,23 @@ export const synthesizeSpeech = async ({
 
   return response.data.data;
 };
+
+export const translateText = async ({
+  input,
+  sourceLanguage = "auto",
+  targetLanguage,
+  mode = "modern-colloquial",
+  outputScript,
+  speakerGender,
+}) => {
+  const response = await api.post("/voice/translate", {
+    input,
+    sourceLanguage,
+    targetLanguage,
+    mode,
+    ...(outputScript && { outputScript }),
+    ...(speakerGender && { speakerGender }),
+  });
+
+  return response.data.data;
+};

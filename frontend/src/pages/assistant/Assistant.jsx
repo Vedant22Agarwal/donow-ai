@@ -18,10 +18,197 @@ import {
   getAssistantConversations,
   getAssistantConversation,
   deleteAssistantConversation,
+  updateAssistantMessageContent,
 } from "../../services/assistantService.js";
 
-import { synthesizeSpeech } from "../../services/voiceService.js";
+import {
+  synthesizeSpeech,
+  translateText,
+} from "../../services/voiceService.js";
+
 import { playBase64Audio, stopAudio } from "../../utils/audio.js";
+
+const MAX_TRANSLATION_CHARS = 900;
+
+const SUPPORTED_LANGUAGES = [
+  { code: "auto", label: "Auto-detect" },
+  { code: "en-IN", label: "English" },
+  { code: "hi-IN", label: "हिन्दी" },
+  { code: "bn-IN", label: "বাংলা" },
+  { code: "gu-IN", label: "ગુજરાતી" },
+  { code: "kn-IN", label: "ಕನ್ನಡ" },
+  { code: "ml-IN", label: "മലയാളം" },
+  { code: "mr-IN", label: "मराठी" },
+  { code: "od-IN", label: "ଓଡ଼ିଆ" },
+  { code: "pa-IN", label: "ਪੰਜਾਬੀ" },
+  { code: "ta-IN", label: "தமிழ்" },
+  { code: "te-IN", label: "తెలుగు" },
+];
+
+const splitTextIntoChunks = (text, maxLength = MAX_TRANSLATION_CHARS) => {
+  const characters = Array.from(text);
+  const chunks = [];
+  let start = 0;
+
+  while (start < characters.length) {
+    let end = Math.min(start + maxLength, characters.length);
+
+    if (end < characters.length) {
+      let boundary = -1;
+
+      for (let i = end - 1; i > start + Math.floor(maxLength * 0.5); i--) {
+        if (/[.!?।\n]/u.test(characters[i])) {
+          boundary = i + 1;
+          break;
+        }
+      }
+
+      if (boundary === -1) {
+        for (let i = end - 1; i > start; i--) {
+          if (/\s/u.test(characters[i])) {
+            boundary = i + 1;
+            break;
+          }
+        }
+      }
+
+      if (boundary !== -1) end = boundary;
+    }
+
+    chunks.push(characters.slice(start, end).join(""));
+    start = end;
+  }
+
+  return chunks;
+};
+
+const translateLongText = async ({
+  input,
+  sourceLanguage = "auto",
+  targetLanguage,
+}) => {
+  if (!input?.trim()) {
+    throw new Error("Text to translate cannot be empty.");
+  }
+
+  const chunks = splitTextIntoChunks(input);
+  const translatedChunks = [];
+  let detectedLanguage = sourceLanguage;
+
+  for (let i = 0; i < chunks.length; i++) {
+    const result = await translateText({
+      input: chunks[i],
+      sourceLanguage: i === 0 ? sourceLanguage : detectedLanguage,
+      targetLanguage,
+      mode: "formal",
+      outputScript: "fully-native",
+    });
+
+    if (!result?.translatedText?.trim()) {
+      throw new Error(`Translation failed for segment ${i + 1}.`);
+    }
+
+    translatedChunks.push(result.translatedText);
+
+    if (i === 0 && result.sourceLanguage) {
+      detectedLanguage = result.sourceLanguage;
+    }
+  }
+
+  return {
+    translatedText: translatedChunks.join(""),
+    sourceLanguage: detectedLanguage,
+    targetLanguage,
+  };
+};
+
+const translateMarkdown = async ({ input, sourceLanguage, targetLanguage }) => {
+  const lines = input.split("\n");
+  const translatedLines = [];
+  let insideCodeBlock = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    if (/^```/.test(trimmed) || /^~~~/.test(trimmed)) {
+      insideCodeBlock = !insideCodeBlock;
+      translatedLines.push(line);
+      continue;
+    }
+
+    if (
+      insideCodeBlock ||
+      !trimmed ||
+      /^([-*_]\s*){3,}$/.test(trimmed) ||
+      /^\|?[\s:|-]+\|?$/.test(trimmed)
+    ) {
+      translatedLines.push(line);
+      continue;
+    }
+
+    const prefixMatch = line.match(
+      /^(\s*(?:(?:#{1,6}\s+)|(?:>\s*)+|(?:[-*+]\s+)|(?:\d+[.)]\s+))*)/,
+    );
+
+    const prefix = prefixMatch?.[0] || "";
+    const content = line.slice(prefix.length);
+
+    if (!content.trim()) {
+      translatedLines.push(line);
+      continue;
+    }
+
+    const translated = await translateLongText({
+      input: content,
+      sourceLanguage,
+      targetLanguage,
+    });
+
+    translatedLines.push(prefix + translated.translatedText);
+  }
+
+  return translatedLines.join("\n");
+};
+const cleanTextForSpeech = (text) => {
+  return (
+    text
+      // Remove fenced code blocks (don't read code)
+      .replace(/```[\s\S]*?```/g, " ")
+
+      // Remove inline code markers, but preserve the words
+      .replace(/`([^`]+)`/g, "$1")
+
+      // Remove Markdown headings
+      .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+
+      // Remove bold and italic markers
+      .replace(/\*\*(.*?)\*\*/gs, "$1")
+      .replace(/__(.*?)__/gs, "$1")
+      .replace(/(?<!\*)\*([^*\n]+)\*/g, "$1")
+      .replace(/(?<!_)_([^_\n]+)_(?!_)/g, "$1")
+
+      // Remove strikethrough markers
+      .replace(/~~(.*?)~~/gs, "$1")
+
+      // Remove blockquote markers
+      .replace(/^\s*>\s?/gm, "")
+
+      // Remove unordered and ordered list markers
+      .replace(/^\s*[-*+]\s+/gm, "")
+      .replace(/^\s*\d+[.)]\s+/gm, "")
+
+      // Remove Markdown link syntax, preserve link text
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+
+      // Remove horizontal rules
+      .replace(/^\s*([-*_]){3,}\s*$/gm, "")
+
+      // Clean excess whitespace
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/\n{2,}/g, ". ")
+      .trim()
+  );
+};
 
 const Assistant = () => {
   const [conversations, setConversations] = useState([]);
@@ -32,10 +219,20 @@ const Assistant = () => {
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
+
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const messagesEndRef = useRef(null);
+  const [preferredLanguage, setPreferredLanguage] = useState(() => {
+    const savedLanguage = localStorage.getItem("donow_preferred_language");
+
+    return SUPPORTED_LANGUAGES.some(
+      (language) => language.code === savedLanguage,
+    )
+      ? savedLanguage
+      : "auto";
+  });
+
   const messagesContainerRef = useRef(null);
   const requestIdRef = useRef(0);
   const audioRequestIdRef = useRef(0);
@@ -55,24 +252,32 @@ const Assistant = () => {
     scrollToBottom();
   }, [messages, isSending, scrollToBottom]);
 
+  useEffect(() => {
+    localStorage.setItem("donow_preferred_language", preferredLanguage);
+  }, [preferredLanguage]);
+
   const handleStopAudio = () => {
     audioRequestIdRef.current += 1;
     stopAudio();
     setSpeakingMessageId(null);
   };
 
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(async ({ silent = false } = {}) => {
     try {
-      setIsLoadingConversations(true);
+      if (!silent) setIsLoadingConversations(true);
 
       const data = await getAssistantConversations();
-
       setConversations(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Unable to load conversations:", err);
-      setError(err.response?.data?.message || "Unable to load conversations.");
+
+      if (!silent) {
+        setError(
+          err.response?.data?.message || "Unable to load conversations.",
+        );
+      }
     } finally {
-      setIsLoadingConversations(false);
+      if (!silent) setIsLoadingConversations(false);
     }
   }, []);
 
@@ -121,6 +326,7 @@ const Assistant = () => {
 
       if (requestId !== requestIdRef.current) return;
 
+      // Always display the exact content and language saved in the database.
       setMessages(data.messages || []);
     } catch (err) {
       if (requestId !== requestIdRef.current) return;
@@ -128,7 +334,7 @@ const Assistant = () => {
       console.error("Unable to load conversation:", err);
 
       setError(
-        err.response?.data?.message || "Unable to open this conversation."
+        err.response?.data?.message || "Unable to open this conversation.",
       );
     } finally {
       if (requestId === requestIdRef.current) {
@@ -138,10 +344,15 @@ const Assistant = () => {
   };
 
   const handleSendMessage = async (message) => {
-    if (!message.trim() || isSending) return;
+    const trimmedMessage = message.trim();
+
+    if (!trimmedMessage || isSending) return;
 
     const requestId = requestIdRef.current;
     const previousConversationId = activeConversationId;
+
+    // Capture the selection for this response.
+    const selectedLanguage = preferredLanguage;
 
     setError("");
     setIsSending(true);
@@ -149,44 +360,147 @@ const Assistant = () => {
     const optimisticMessage = {
       _id: `temp-${Date.now()}`,
       role: "user",
-      content: message,
+      content: trimmedMessage,
       createdAt: new Date().toISOString(),
     };
 
     setMessages((previous) => [...previous, optimisticMessage]);
 
+    let messagePersisted = false;
+
     try {
+      // STEP 1: Translate user input into English for AI processing.
+      let englishMessage = trimmedMessage;
+      let detectedLanguage = "en-IN";
+
+      try {
+        const inputTranslation = await translateLongText({
+          input: trimmedMessage,
+          sourceLanguage: "auto",
+          targetLanguage: "en-IN",
+        });
+
+        if (requestId !== requestIdRef.current) return;
+
+        detectedLanguage = inputTranslation.sourceLanguage || "en-IN";
+
+        englishMessage =
+          detectedLanguage === "en-IN"
+            ? trimmedMessage
+            : inputTranslation.translatedText;
+      } catch (translationError) {
+        if (requestId !== requestIdRef.current) return;
+
+        console.error(
+          "Input translation failed. Sending original message:",
+          translationError,
+        );
+      }
+
+      if (!englishMessage?.trim()) englishMessage = trimmedMessage;
+
+      // STEP 2: Generate assistant response.
       const data = await sendAssistantMessage({
         conversationId: previousConversationId,
-        message,
+        message: englishMessage,
+        originalMessage: trimmedMessage,
         language: "auto",
       });
 
       if (requestId !== requestIdRef.current) return;
 
+      if (!data?.reply?.trim()) {
+        throw new Error("The Assistant returned an empty response.");
+      }
+
+      messagePersisted = true;
+
+      const savedUserMessage = data.userMessage || {
+        ...optimisticMessage,
+        _id: data.userMessageId || optimisticMessage._id,
+        content: trimmedMessage,
+        language: detectedLanguage,
+      };
+
+      const responseLanguage =
+        selectedLanguage === "auto" ? detectedLanguage : selectedLanguage;
+
+      let finalReply = data.reply;
+
+      // STEP 3: Translate only this newly generated response if necessary.
+      if (responseLanguage !== "en-IN") {
+        try {
+          finalReply = await translateMarkdown({
+            input: data.reply,
+            sourceLanguage: "en-IN",
+            targetLanguage: responseLanguage,
+          });
+        } catch (translationError) {
+          console.error(
+            "Assistant response translation failed:",
+            translationError,
+          );
+
+          setError(
+            "Response generated, but translation failed. Showing the original response.",
+          );
+
+          finalReply = data.reply;
+        }
+      }
+
+      if (requestId !== requestIdRef.current) return;
+
+      const assistantMessageId =
+        data.assistantMessageId || data.assistantMessage?._id;
+
+      // STEP 4: Persist the final response in its actual generated language.
+      if (assistantMessageId) {
+        await updateAssistantMessageContent({
+          conversationId: data.conversationId,
+          messageId: assistantMessageId,
+          content: finalReply,
+          language: responseLanguage,
+        });
+      }
+
+      if (requestId !== requestIdRef.current) return;
+
       const assistantMessage = {
-        _id: `assistant-${Date.now()}`,
+        ...(data.assistantMessage || {}),
+        _id: assistantMessageId || `assistant-${Date.now()}`,
         role: "assistant",
-        content: data.reply,
-        createdAt: new Date().toISOString(),
+        content: finalReply,
+        language: responseLanguage,
+        createdAt: data.assistantMessage?.createdAt || new Date().toISOString(),
       };
 
       setActiveConversationId(data.conversationId);
-      setMessages((previous) => [...previous, assistantMessage]);
 
-      await loadConversations();
+      setMessages((previous) => [
+        ...previous.map((item) =>
+          item._id === optimisticMessage._id ? savedUserMessage : item,
+        ),
+        assistantMessage,
+      ]);
+
+      // STEP 5: Refresh sidebar.
+      loadConversations({ silent: true });
     } catch (err) {
       if (requestId !== requestIdRef.current) return;
 
       console.error("Assistant message failed:", err);
 
-      setMessages((previous) =>
-        previous.filter((item) => item._id !== optimisticMessage._id)
-      );
+      if (!messagePersisted) {
+        setMessages((previous) =>
+          previous.filter((item) => item._id !== optimisticMessage._id),
+        );
+      }
 
       setError(
         err.response?.data?.message ||
-          "Something went wrong. Please try sending your message again."
+          err.message ||
+          "Something went wrong. Please try again.",
       );
     } finally {
       if (requestId === requestIdRef.current) {
@@ -202,9 +516,18 @@ const Assistant = () => {
     setSpeakingMessageId(messageId);
 
     try {
+      const message = messages.find((item) => item._id === messageId);
+      const languageCode = message?.language || "en-IN";
+
+      const speechText = cleanTextForSpeech(text);
+
+      if (!speechText.trim()) {
+        throw new Error("No readable text available for speech.");
+      }
+
       const audioData = await synthesizeSpeech({
-        text,
-        languageCode: "en-IN",
+        text: speechText,
+        languageCode,
       });
 
       if (requestId !== audioRequestIdRef.current) return;
@@ -227,7 +550,7 @@ const Assistant = () => {
       await deleteAssistantConversation(conversationId);
 
       setConversations((previous) =>
-        previous.filter((conversation) => conversation._id !== conversationId)
+        previous.filter((conversation) => conversation._id !== conversationId),
       );
 
       if (activeConversationId === conversationId) {
@@ -245,7 +568,7 @@ const Assistant = () => {
 
       setError(
         err.response?.data?.message ||
-          "Unable to delete conversation. Please try again."
+          "Unable to delete conversation. Please try again.",
       );
 
       throw err;
@@ -265,12 +588,10 @@ const Assistant = () => {
 
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden bg-[var(--surface)] text-[var(--text-primary)]">
-      {/* Desktop conversation sidebar */}
       <aside className="hidden h-full min-h-0 w-72 shrink-0 border-r border-[var(--border)] md:flex [&>*]:w-full">
         {sidebar}
       </aside>
 
-      {/* Mobile conversation sidebar */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div className="h-full w-[min(85%,320px)] bg-[var(--surface)] shadow-2xl [&>*]:h-full [&>*]:w-full">
@@ -286,10 +607,9 @@ const Assistant = () => {
         </div>
       )}
 
-      {/* Main chat area */}
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-3 py-3 sm:px-5">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
@@ -315,19 +635,35 @@ const Assistant = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleNewConversation}
-            title="New conversation"
-            aria-label="New conversation"
-            className="ml-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] transition hover:bg-[var(--surface-secondary)] hover:text-violet-500 md:hidden"
-          >
-            <Plus size={18} />
-          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <select
+              value={preferredLanguage}
+              onChange={(e) => setPreferredLanguage(e.target.value)}
+              aria-label="Response language"
+              title="Choose language for the next response"
+              className="h-9 max-w-[125px] rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-medium text-[var(--text-primary)] outline-none transition focus:border-violet-500 sm:max-w-[160px] sm:px-3"
+            >
+              {SUPPORTED_LANGUAGES.map((language) => (
+                <option key={language.code} value={language.code}>
+                  {language.label}
+                </option>
+              ))}
+            </select>
 
-          <div className="ml-3 hidden shrink-0 items-center gap-2 rounded-full border border-violet-500/20 bg-violet-500/5 px-3 py-1.5 text-xs font-medium text-violet-500 sm:flex">
-            <Sparkles size={13} />
-            Sarvam AI
+            <button
+              type="button"
+              onClick={handleNewConversation}
+              title="New conversation"
+              aria-label="New conversation"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] transition hover:bg-[var(--surface-secondary)] hover:text-violet-500"
+            >
+              <Plus size={18} />
+            </button>
+
+            <div className="hidden items-center gap-2 rounded-full border border-violet-500/20 bg-violet-500/5 px-3 py-1.5 text-xs font-medium text-violet-500 lg:flex">
+              <Sparkles size={13} />
+              Sarvam AI
+            </div>
           </div>
         </header>
 
@@ -337,7 +673,6 @@ const Assistant = () => {
             className="mx-3 mt-3 flex shrink-0 items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2.5 text-sm text-red-500 sm:mx-5"
           >
             <AlertCircle size={17} className="mt-0.5 shrink-0" />
-
             <p className="min-w-0 flex-1 break-words">{error}</p>
 
             <button
@@ -351,7 +686,6 @@ const Assistant = () => {
           </div>
         )}
 
-        {/* Scrollable messages area */}
         <main
           ref={messagesContainerRef}
           className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-5 sm:px-5 sm:py-6"
@@ -420,12 +754,9 @@ const Assistant = () => {
                 </div>
               </div>
             )}
-
-            <div ref={messagesEndRef} />
           </div>
         </main>
 
-        {/* Fixed bottom chat input */}
         <div className="w-full shrink-0 border-t border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)]">
           <ChatInput
             onSend={handleSendMessage}
