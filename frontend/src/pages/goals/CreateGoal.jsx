@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import api from "../../services/api";
+
 import {
   ArrowLeft,
   Target,
@@ -16,62 +17,76 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
-function CreateGoal() {
-  const navigate = useNavigate();
+const INITIAL_FORM = {
+  title: "",
+  description: "",
+  category: "career",
+  priority: "medium",
+  deadline: "",
+};
 
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    category: "career",
-    priority: "medium",
-    deadline: "",
+const MAX_RECORDING_SECONDS = 25;
+
+function getTodayDate() {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
   });
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  return formatter.format(new Date());
+}
 
+function CreateGoal() {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const documentId = location.state?.documentId;
+  const goalProposal = location.state?.goalProposal;
+
+  const [form, setForm] = useState(() => ({
+    ...INITIAL_FORM,
+    ...(goalProposal || {}),
+  }));
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  // Voice recording state
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
-  const [voiceMessage, setVoiceMessage] = useState("");
-  const [recordingTime, setRecordingTime] = useState(0);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [voiceError, setVoiceError] = useState("");
 
   const mediaRecorderRef = useRef(null);
-  const streamRef = useRef(null);
-  const chunksRef = useRef([]);
-  const recordingTimerRef = useRef(null);
-  const recordingStartRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const timerRef = useRef(null);
+  const recordingStartedRef = useRef(false);
 
-  const MAX_RECORDING_SECONDS = 25;
-
-  const stopRecordingTimer = () => {
-    if (recordingTimerRef.current) {
-      clearInterval(recordingTimerRef.current);
-      recordingTimerRef.current = null;
-    }
-  };
-
-  const releaseMicrophone = () => {
-    streamRef.current?.getTracks().forEach((track) => {
-      track.stop();
-    });
-
-    streamRef.current = null;
-  };
+  const isDocumentGoal = Boolean(documentId);
 
   useEffect(() => {
     return () => {
-      stopRecordingTimer();
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+      }
 
-      if (mediaRecorderRef.current?.state === "recording") {
+      if (
+        mediaRecorderRef.current &&
+        mediaRecorderRef.current.state !== "inactive"
+      ) {
         mediaRecorderRef.current.stop();
       }
 
-      releaseMicrophone();
+      mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
+  const handleChange = (event) => {
+    const { name, value } = event.target;
 
     setForm((previous) => ({
       ...previous,
@@ -79,23 +94,22 @@ function CreateGoal() {
     }));
   };
 
-  const uploadRecording = async (audioBlob, mimeType) => {
+  const uploadRecording = async (audioBlob) => {
     try {
       setTranscribing(true);
-      setVoiceMessage("Transcribing your voice...");
-      setError("");
+      setVoiceError("");
 
-      const extension = mimeType.includes("mp4")
+      const extension = audioBlob.type.includes("mp4")
         ? "mp4"
-        : mimeType.includes("ogg")
+        : audioBlob.type.includes("ogg")
           ? "ogg"
-          : mimeType.includes("wav")
-            ? "wav"
-            : "webm";
+          : "webm";
 
-      const audioFile = new File([audioBlob], `donow-recording.${extension}`, {
-        type: mimeType,
-      });
+      const audioFile = new File(
+        [audioBlob],
+        `recording-${Date.now()}.${extension}`,
+        { type: audioBlob.type || "audio/webm" },
+      );
 
       const formData = new FormData();
       formData.append("audio", audioFile);
@@ -106,24 +120,28 @@ function CreateGoal() {
         },
       });
 
-      const transcript = response.data?.data?.transcript;
+      if (!response.data.success) {
+        throw new Error(
+          response.data.message || "Unable to transcribe recording.",
+        );
+      }
 
-      if (!transcript?.trim()) {
-        throw new Error("No speech was recognized. Please try again.");
+      const transcript = response.data.data?.transcript?.trim();
+
+      if (!transcript) {
+        throw new Error("No speech was detected in the recording.");
       }
 
       setForm((previous) => ({
         ...previous,
-        description: previous.description.trim()
-          ? `${previous.description.trim()}\n${transcript.trim()}`
-          : transcript.trim(),
+        description: previous.description
+          ? `${previous.description.trim()}\n\n${transcript}`
+          : transcript,
       }));
 
-      setVoiceMessage("Transcription added to your description.");
+      setSuccess("Voice transcription added to your description.");
     } catch (err) {
-      setVoiceMessage("");
-
-      setError(
+      setVoiceError(
         err.response?.data?.message ||
           err.message ||
           "Unable to transcribe your recording.",
@@ -133,29 +151,46 @@ function CreateGoal() {
     }
   };
 
+  const stopRecording = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+
+    if (
+      mediaRecorderRef.current &&
+      mediaRecorderRef.current.state !== "inactive"
+    ) {
+      mediaRecorderRef.current.stop();
+    }
+
+    setRecording(false);
+  };
+
   const startRecording = async () => {
     try {
-      setError("");
-      setVoiceMessage("");
+      setVoiceError("");
+      setSuccess("");
 
       if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("Microphone access is not supported in this browser.");
+        throw new Error("Your browser does not support microphone recording.");
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
       });
 
-      streamRef.current = stream;
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
 
-      const supportedMimeTypes = [
+      const supportedTypes = [
         "audio/webm;codecs=opus",
         "audio/webm",
         "audio/mp4",
         "audio/ogg;codecs=opus",
       ];
 
-      const mimeType = supportedMimeTypes.find((type) =>
+      const mimeType = supportedTypes.find((type) =>
         MediaRecorder.isTypeSupported(type),
       );
 
@@ -163,89 +198,95 @@ function CreateGoal() {
         ? new MediaRecorder(stream, { mimeType })
         : new MediaRecorder(stream);
 
-      chunksRef.current = [];
       mediaRecorderRef.current = recorder;
+      recordingStartedRef.current = false;
 
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          chunksRef.current.push(event.data);
+        if (event.data && event.data.size > 0) {
+          audioChunksRef.current.push(event.data);
         }
       };
 
       recorder.onstop = async () => {
-        stopRecordingTimer();
-        releaseMicrophone();
+        mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
 
-        const audioBlob = new Blob(chunksRef.current, {
-          type: recorder.mimeType || "audio/webm",
-        });
+        if (timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
 
-        chunksRef.current = [];
-
-        if (audioBlob.size === 0) {
-          setError("Recording was empty. Please try again.");
+        if (!recordingStartedRef.current) {
           return;
         }
 
-        await uploadRecording(audioBlob, recorder.mimeType || "audio/webm");
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || "audio/webm",
+        });
+
+        audioChunksRef.current = [];
+
+        if (!blob.size) {
+          setVoiceError("The recording is empty. Please try again.");
+          return;
+        }
+
+        await uploadRecording(blob);
+      };
+
+      recorder.onerror = () => {
+        setVoiceError("An error occurred while recording audio.");
+        setRecording(false);
       };
 
       recorder.start();
+      recordingStartedRef.current = true;
 
-      recordingStartRef.current = Date.now();
-      setRecordingTime(0);
       setRecording(true);
+      setRecordingSeconds(0);
 
-      recordingTimerRef.current = setInterval(() => {
-        const elapsed = Math.floor(
-          (Date.now() - recordingStartRef.current) / 1000,
-        );
+      timerRef.current = setInterval(() => {
+        setRecordingSeconds((previous) => {
+          const next = previous + 1;
 
-        setRecordingTime(elapsed);
+          if (next >= MAX_RECORDING_SECONDS) {
+            stopRecording();
+            return MAX_RECORDING_SECONDS;
+          }
 
-        if (elapsed >= MAX_RECORDING_SECONDS) {
-          stopRecording();
-        }
-      }, 500);
+          return next;
+        });
+      }, 1000);
     } catch (err) {
-      releaseMicrophone();
+      mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
 
       setRecording(false);
-
-      setError(
-        err.name === "NotAllowedError"
-          ? "Microphone permission denied. Please allow microphone access."
-          : err.message || "Unable to access your microphone.",
+      setVoiceError(
+        err.message ||
+          "Unable to access your microphone. Please check microphone permissions.",
       );
     }
   };
 
-  const stopRecording = () => {
-    const recorder = mediaRecorderRef.current;
+  const handleSubmit = async (event) => {
+    event.preventDefault();
 
-    if (recorder?.state === "recording") {
-      setRecording(false);
-      stopRecordingTimer();
-      recorder.stop();
-    }
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
     setError("");
-
-    if (recording || transcribing) {
-      setError("Please finish voice transcription first.");
-      return;
-    }
+    setSuccess("");
 
     if (!form.title.trim()) {
       setError("Please enter a goal title.");
       return;
     }
 
+    if (recording || transcribing) {
+      setError("Please finish voice recording and transcription first.");
+      return;
+    }
+
     try {
-      setLoading(true);
+      setSubmitting(true);
 
       const payload = {
         title: form.title.trim(),
@@ -253,83 +294,120 @@ function CreateGoal() {
         category: form.category,
         priority: form.priority,
         deadline: form.deadline
-          ? new Date(`${form.deadline}T23:59:59`).toISOString()
+          ? new Date(`${form.deadline}T23:59:59+05:30`).toISOString()
           : null,
       };
 
-      await api.post("/goals", payload);
+      let response;
+
+      if (isDocumentGoal) {
+        // Explicitly approve the AI-generated proposal after user review.
+        response = await api.post(`/documents/${documentId}/approve-goal`, {
+          goal: payload,
+        });
+      } else {
+        // Normal manual goal creation.
+        response = await api.post("/goals", payload);
+      }
+
+      if (!response.data.success) {
+        throw new Error(response.data.message || "Unable to create goal.");
+      }
 
       navigate("/goals", {
         replace: true,
-        state: { message: "Goal created successfully!" },
+        state: {
+          message: isDocumentGoal
+            ? "Goal created successfully from your document!"
+            : "Goal created successfully!",
+        },
       });
     } catch (err) {
       setError(
         err.response?.data?.message ||
-          "Unable to create your goal. Please try again.",
+          err.message ||
+          "Unable to create goal. Please try again.",
       );
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const inputClass =
-    "w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition placeholder:text-[var(--text-muted)] focus:border-violet-500/60";
-
-  const labelClass =
-    "mb-2 block text-sm font-medium text-[var(--text-secondary)]";
-
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-6 lg:p-8">
       {/* Header */}
-      <section>
+      <div className="space-y-4">
         <Link
-          to="/goals"
-          className="mb-6 inline-flex items-center gap-2 text-sm text-[var(--text-secondary)] transition hover:text-violet-500"
+          to={isDocumentGoal ? "/documents" : "/goals"}
+          className="inline-flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
         >
-          <ArrowLeft size={16} />
-          Back to goals
+          <ArrowLeft size={17} />
+          {isDocumentGoal ? "Back to documents" : "Back to goals"}
         </Link>
 
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-violet-500/10 p-3">
-            <Target size={24} className="text-violet-500" />
+        <div className="flex items-start gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-violet-500">
+            <Target size={24} />
           </div>
 
           <div>
-            <div className="mb-1 flex items-center gap-2 text-sm text-violet-500">
-              <Sparkles size={14} />
-              Make it happen
-            </div>
-
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-              Create a Goal
+            <h1 className="text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
+              Create a goal
             </h1>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              Define what you want to achieve. DoNow AI will help you turn it
+              into actionable steps.
+            </p>
           </div>
         </div>
+      </div>
 
-        <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
-          Define what you want to achieve. DoNow AI will help you turn your goal
-          into actionable steps.
-        </p>
-      </section>
+      {/* AI proposal banner */}
+      {isDocumentGoal && (
+        <div className="flex items-start gap-3 rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
+          <Sparkles size={20} className="mt-0.5 shrink-0 text-violet-500" />
+
+          <div>
+            <p className="font-semibold text-[var(--text-primary)]">
+              AI-generated goal proposal
+            </p>
+            <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
+              This goal was suggested using your uploaded document. Review the
+              details and edit anything you want before creating it.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Error */}
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-500">
+          <AlertCircle size={19} className="mt-0.5 shrink-0" />
+          <p>{error}</p>
+        </div>
+      )}
+
+      {/* Success */}
+      {success && (
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-600">
+          <CheckCircle2 size={19} className="mt-0.5 shrink-0" />
+          <p>{success}</p>
+        </div>
+      )}
 
       {/* Form */}
       <form
         onSubmit={handleSubmit}
-        className="space-y-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors sm:p-8"
+        className="space-y-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm sm:p-7"
       >
-        {error && (
-          <div className="flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/5 p-4">
-            <AlertCircle size={19} className="mt-0.5 shrink-0 text-red-500" />
-            <p className="text-sm text-red-500">{error}</p>
-          </div>
-        )}
-
-        {/* Goal Title */}
-        <div>
-          <label htmlFor="title" className={labelClass}>
-            Goal title <span className="text-red-500">*</span>
+        {/* Title */}
+        <div className="space-y-2">
+          <label
+            htmlFor="title"
+            className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"
+          >
+            <Target size={16} />
+            Goal title
           </label>
 
           <input
@@ -338,119 +416,115 @@ function CreateGoal() {
             type="text"
             value={form.title}
             onChange={handleChange}
-            placeholder="What do you want to achieve?"
-            maxLength={120}
+            maxLength={150}
             required
-            className={inputClass}
+            placeholder="e.g. Prepare for software engineering interviews"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition placeholder:text-[var(--text-secondary)] focus:border-violet-500 focus:ring-2 focus:ring-violet-500/10"
           />
 
-          <p className="mt-2 text-right text-xs text-[var(--text-muted)]">
-            {form.title.length}/120
+          <p className="text-right text-xs text-[var(--text-secondary)]">
+            {form.title.length}/150
           </p>
         </div>
 
-        {/* Description and Voice Input */}
-        <div>
-          <label
-            htmlFor="description"
-            className={`${labelClass} flex items-center gap-2`}
-          >
-            <FileText size={15} />
-            Description
-          </label>
+        {/* Description */}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="description"
+              className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"
+            >
+              <FileText size={16} />
+              Description
+            </label>
+
+            <span className="text-xs text-[var(--text-secondary)]">
+              You can type or use your voice
+            </span>
+          </div>
 
           <textarea
             id="description"
             name="description"
             value={form.description}
             onChange={handleChange}
-            placeholder="Describe what you want to accomplish and why it matters..."
-            rows={4}
+            rows={5}
             maxLength={1000}
-            className={`${inputClass} resize-y`}
+            placeholder="Describe what you want to achieve..."
+            className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm leading-6 text-[var(--text-primary)] outline-none transition placeholder:text-[var(--text-secondary)] focus:border-violet-500 focus:ring-2 focus:ring-violet-500/10"
           />
 
-          <div className="mt-3 flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="rounded-lg bg-violet-500/10 p-2">
-                <AudioLines size={18} className="text-violet-500" />
-              </div>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-[var(--text-secondary)]">
+              {form.description.length}/1000
+            </p>
 
-              <div>
-                <p className="text-sm font-medium text-[var(--text-primary)]">
-                  Describe your goal with your voice
-                </p>
-
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  Record up to 25 seconds. You can edit the transcript.
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={recording ? stopRecording : startRecording}
-              disabled={transcribing || loading}
-              className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                recording
-                  ? "bg-red-500 text-white hover:bg-red-600"
-                  : "bg-violet-600 text-white hover:bg-violet-500"
-              }`}
-            >
-              {recording ? (
-                <>
-                  <MicOff size={17} />
-                  Stop ({recordingTime}s)
-                </>
-              ) : transcribing ? (
-                <>
-                  <Loader2 size={17} className="animate-spin" />
-                  Transcribing...
-                </>
-              ) : (
-                <>
-                  <Mic size={17} />
-                  Start recording
-                </>
-              )}
-            </button>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Transcribed text remains editable.
+            </p>
           </div>
 
-          {recording && (
-            <div className="mt-3 flex items-center gap-2 text-sm text-red-500">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
-              Recording... {recordingTime}/{MAX_RECORDING_SECONDS} seconds
+          {/* Voice controls */}
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
+            {!recording ? (
+              <button
+                type="button"
+                onClick={startRecording}
+                disabled={transcribing || submitting}
+                className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Mic size={17} />
+                Record voice
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={stopRecording}
+                className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
+              >
+                <MicOff size={17} />
+                Stop recording
+              </button>
+            )}
+
+            {recording && (
+              <div className="flex items-center gap-2 text-sm text-red-500">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+                Recording {recordingSeconds}s / {MAX_RECORDING_SECONDS}s
+              </div>
+            )}
+
+            {transcribing && (
+              <div className="flex items-center gap-2 text-sm text-violet-500">
+                <Loader2 size={16} className="animate-spin" />
+                Transcribing audio...
+              </div>
+            )}
+
+            {!recording && !transcribing && (
+              <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                <AudioLines size={16} />
+                Saaras speech-to-text
+              </div>
+            )}
+          </div>
+
+          {voiceError && (
+            <div className="flex items-start gap-2 text-sm text-red-500">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" />
+              <p>{voiceError}</p>
             </div>
           )}
-
-          {transcribing && (
-            <div className="mt-3 flex items-center gap-2 text-sm text-violet-500">
-              <Loader2 size={15} className="animate-spin" />
-              Saaras is converting your speech into text...
-            </div>
-          )}
-
-          {voiceMessage && !transcribing && (
-            <div className="mt-3 flex items-center gap-2 text-sm text-green-500">
-              <CheckCircle2 size={16} />
-              {voiceMessage}
-            </div>
-          )}
-
-          <p className="mt-2 text-xs text-[var(--text-muted)]">
-            Your transcript will be added to the description. Review and edit it
-            before creating your goal.
-          </p>
-
-          <p className="mt-2 text-right text-xs text-[var(--text-muted)]">
-            {form.description.length}/1000
-          </p>
         </div>
 
-        {/* Category and Priority */}
+        {/* Category and priority */}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <div>
-            <label htmlFor="category" className={labelClass}>
+          <div className="space-y-2">
+            <label
+              htmlFor="category"
+              className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"
+            >
+              <FileText size={16} />
               Category
             </label>
 
@@ -459,19 +533,23 @@ function CreateGoal() {
               name="category"
               value={form.category}
               onChange={handleChange}
-              className={inputClass}
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/10"
             >
               <option value="career">Career</option>
+              <option value="education">Education</option>
               <option value="personal">Personal</option>
+              <option value="health">Health</option>
+              <option value="finance">Finance</option>
+              <option value="other">Other</option>
             </select>
           </div>
 
-          <div>
+          <div className="space-y-2">
             <label
               htmlFor="priority"
-              className={`${labelClass} flex items-center gap-2`}
+              className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"
             >
-              <Flag size={15} />
+              <Flag size={16} />
               Priority
             </label>
 
@@ -480,7 +558,7 @@ function CreateGoal() {
               name="priority"
               value={form.priority}
               onChange={handleChange}
-              className={inputClass}
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/10"
             >
               <option value="low">Low</option>
               <option value="medium">Medium</option>
@@ -490,15 +568,15 @@ function CreateGoal() {
         </div>
 
         {/* Deadline */}
-        <div>
+        <div className="space-y-2">
           <label
             htmlFor="deadline"
-            className={`${labelClass} flex items-center gap-2`}
+            className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"
           >
-            <CalendarDays size={15} />
+            <CalendarDays size={16} />
             Deadline
-            <span className="text-xs font-normal text-[var(--text-muted)]">
-              (Optional)
+            <span className="font-normal text-[var(--text-secondary)]">
+              (optional)
             </span>
           </label>
 
@@ -507,41 +585,39 @@ function CreateGoal() {
             name="deadline"
             type="date"
             value={form.deadline}
+            min={getTodayDate()}
             onChange={handleChange}
-            min={new Date().toLocaleDateString("en-CA", {
-              timeZone: "Asia/Kolkata",
-            })}
-            className={`${inputClass} [color-scheme:light] dark:[color-scheme:dark]`}
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/10"
           />
 
-          <p className="mt-2 text-xs text-[var(--text-muted)]">
-            Choose when you want to achieve this goal.
+          <p className="text-xs text-[var(--text-secondary)]">
+            You can leave this empty if your goal has no fixed deadline.
           </p>
         </div>
 
         {/* Actions */}
-        <div className="flex flex-col-reverse gap-3 border-t border-[var(--border)] pt-6 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-3 border-t border-[var(--border)] pt-5 sm:flex-row sm:justify-end">
           <Link
-            to="/goals"
-            className="inline-flex items-center justify-center rounded-xl border border-[var(--border)] px-6 py-3 text-sm font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-secondary)]"
+            to={isDocumentGoal ? "/documents" : "/goals"}
+            className="inline-flex items-center justify-center rounded-xl border border-[var(--border)] px-5 py-3 text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--background)]"
           >
             Cancel
           </Link>
 
           <button
             type="submit"
-            disabled={loading || recording || transcribing}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-900/20 transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={submitting || recording || transcribing}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {loading ? (
+            {submitting ? (
               <>
                 <Loader2 size={17} className="animate-spin" />
-                Creating...
+                Creating goal...
               </>
             ) : (
               <>
-                <Target size={17} />
-                Create Goal
+                <CheckCircle2 size={17} />
+                Create goal
               </>
             )}
           </button>

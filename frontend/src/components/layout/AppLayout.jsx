@@ -4,6 +4,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
   Target,
+  FileText,
   CalendarDays,
   Timer,
   MessageCircle,
@@ -22,6 +23,7 @@ import { useTheme } from "../../context/ThemeContext";
 const navigation = [
   { name: "Dashboard", path: "/", icon: LayoutDashboard },
   { name: "My Goals", path: "/goals", icon: Target },
+  { name: "Documents", path: "/documents", icon: FileText },
   { name: "Planner", path: "/planner", icon: CalendarDays },
   { name: "Focus", path: "/focus", icon: Timer },
   { name: "Assistant", path: "/assistant", icon: MessageCircle },
@@ -115,6 +117,7 @@ function AppLayout() {
               <NavLink
                 key={path}
                 to={path}
+                end={path === "/"}
                 tabIndex={desktopSidebarOpen ? 0 : -1}
                 className={navLinkClass}
               >
@@ -205,6 +208,7 @@ function AppLayout() {
               <NavLink
                 key={path}
                 to={path}
+                end={path === "/"}
                 onClick={() => setMobileMenuOpen(false)}
                 className={navLinkClass}
               >
@@ -303,19 +307,20 @@ function AppLayout() {
 
       {/* Mobile Bottom Navigation - Hidden on Assistant */}
       {!isAssistant && (
-        <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-[var(--border)] bg-[var(--surface)]/95 px-2 py-2 backdrop-blur lg:hidden">
+        <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-6 border-t border-[var(--border)] bg-[var(--surface)]/95 px-1 py-2 backdrop-blur lg:hidden">
           {navigation.map(({ name, path, icon: Icon }) => (
             <NavLink
               key={path}
               to={path}
+              end={path === "/"}
               className={({ isActive }) =>
-                `flex flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium transition-colors ${
+                `flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[10px] font-medium transition-colors ${
                   isActive ? "text-violet-500" : "text-[var(--text-muted)]"
                 }`
               }
             >
               <Icon size={20} />
-              {name}
+              <span>{name}</span>
             </NavLink>
           ))}
         </nav>

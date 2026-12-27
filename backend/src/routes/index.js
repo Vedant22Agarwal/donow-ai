@@ -7,6 +7,7 @@ import plannerRoutes from "../modules/planner/planner.routes.js";
 import focusRoutes from "../modules/focus/focus.routes.js";
 import voiceRoutes from "../modules/voice/voice.routes.js";
 import assistantRoutes from "../modules/assistant/assistant.routes.js";
+import documentRoutes from "../modules/documents/document.routes.js";
 
 const router = express.Router();
 
@@ -22,5 +23,6 @@ router.use("/focus", focusRoutes);
 
 router.use("/voice",voiceRoutes);
 router.use("/assistant", assistantRoutes);
+router.use("/documents", documentRoutes);
 
 export default router;

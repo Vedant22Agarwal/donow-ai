@@ -14,8 +14,10 @@ import GeneratePlan from "./pages/planner/GeneratePlan";
 import PlanDetails from "./pages/planner/PlanDetails";
 
 import Assistant from "./pages/assistant/Assistant";
+import Documents from "./pages/documents/Documents";
 
 import Focus from "./pages/focus/Focus";
+
 import Login from "./pages/auth/Login";
 import Signup from "./pages/auth/Signup";
 import { useAuth } from "./context/AuthContext";
@@ -76,10 +78,13 @@ function App() {
           <Route path="/planner/new" element={<GeneratePlan />} />
           <Route path="/planner/:planId" element={<PlanDetails />} />
 
+
           <Route path="/focus" element={<Focus />} />
           
           <Route path="/assistant" element={<Assistant />} />
 
+          <Route path="/documents" element={<Documents />} />
+          
           <Route path="/settings" element={<Settings />} />
         </Route>
       </Route>
