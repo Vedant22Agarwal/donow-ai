@@ -1,6 +1,15 @@
-
 import React from "react";
-import { Bot, User, Volume2, Square } from "lucide-react";
+import {
+  Bot,
+  User,
+  Volume2,
+  Square,
+  Clock,
+  Target,
+  Play,
+  CheckCircle2,
+  Loader2,
+} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -8,9 +17,31 @@ const ChatMessage = ({
   message,
   onPlayAudio,
   onStopAudio,
+  onStartTask,
+  startingTaskId,
   isSpeaking = false,
 }) => {
   const isUser = message.role === "user";
+
+  // Structured decision data returned by the backend.
+  const decision = message.decision;
+
+  const recommendedTask =
+    decision?.taskEvaluation?.recommendedTask ||
+    decision?.decision?.recommendedTask ||
+    decision?.recommendedTask;
+
+  const recommendedGoal =
+    decision?.decision?.recommendedGoal ||
+    decision?.taskEvaluation?.goal ||
+    decision?.recommendedGoal;
+
+  const taskId = recommendedTask?.id || recommendedTask?._id;
+
+  const isStarting = Boolean(startingTaskId && startingTaskId === taskId);
+
+  const isCompleted = recommendedTask?.status === "completed";
+  const isInProgress = recommendedTask?.status === "in_progress";
 
   return (
     <div
@@ -29,6 +60,7 @@ const ChatMessage = ({
           isUser ? "order-1" : ""
         }`}
       >
+        {/* Normal chat message */}
         <div
           className={`rounded-2xl px-4 py-3 text-sm leading-7 break-words ${
             isUser
@@ -57,9 +89,7 @@ const ChatMessage = ({
                     </h2>
                   ),
                   h3: ({ children }) => (
-                    <h3 className="mb-2 mt-3 font-semibold">
-                      {children}
-                    </h3>
+                    <h3 className="mb-2 mt-3 font-semibold">{children}</h3>
                   ),
                   ul: ({ children }) => (
                     <ul className="mb-3 ml-5 list-disc space-y-1">
@@ -71,9 +101,7 @@ const ChatMessage = ({
                       {children}
                     </ol>
                   ),
-                  li: ({ children }) => (
-                    <li className="pl-1">{children}</li>
-                  ),
+                  li: ({ children }) => <li className="pl-1">{children}</li>,
                   strong: ({ children }) => (
                     <strong className="font-semibold text-[var(--text-primary)]">
                       {children}
@@ -120,6 +148,95 @@ const ChatMessage = ({
           )}
         </div>
 
+        {/* Structured task recommendation */}
+        {!isUser && recommendedTask && (
+          <div className="mt-3 overflow-hidden rounded-2xl border border-violet-500/25 bg-[var(--surface)]">
+            <div className="flex items-center gap-2 border-b border-[var(--border)] bg-violet-500/5 px-4 py-3">
+              <Target size={16} className="text-violet-500" />
+              <span className="text-xs font-semibold uppercase tracking-wide text-violet-500">
+                Recommended next task
+              </span>
+            </div>
+
+            <div className="space-y-3 p-4">
+              {recommendedGoal?.title && (
+                <p className="text-xs text-[var(--text-muted)]">
+                  Goal: {recommendedGoal.title}
+                </p>
+              )}
+
+              <h3 className="text-base font-semibold leading-snug text-[var(--text-primary)]">
+                {recommendedTask.title}
+              </h3>
+
+              {recommendedTask.description && (
+                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                  {recommendedTask.description}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {recommendedTask.priority && (
+                  <span className="rounded-lg bg-[var(--surface-secondary)] px-2.5 py-1 text-xs capitalize text-[var(--text-secondary)]">
+                    {recommendedTask.priority} priority
+                  </span>
+                )}
+
+                {recommendedTask.estimatedDuration && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--surface-secondary)] px-2.5 py-1 text-xs text-[var(--text-secondary)]">
+                    <Clock size={13} />
+                    {recommendedTask.estimatedDuration} min
+                  </span>
+                )}
+              </div>
+
+              {decision?.decision?.reason && (
+                <div className="rounded-xl bg-[var(--surface-secondary)] p-3">
+                  <p className="mb-1 text-xs font-semibold text-[var(--text-secondary)]">
+                    Why this task?
+                  </p>
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {decision.decision.reason}
+                  </p>
+                </div>
+              )}
+
+              {/* Task action states */}
+              {isCompleted ? (
+                <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-3 text-sm font-medium text-emerald-600">
+                  <CheckCircle2 size={17} />
+                  Task completed
+                </div>
+              ) : isInProgress ? (
+                <div className="flex items-center gap-2 rounded-xl bg-blue-500/10 px-3 py-3 text-sm font-medium text-blue-500">
+                  <Play size={16} fill="currentColor" />
+                  Task in progress
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onStartTask?.(taskId)}
+                  disabled={!onStartTask || !taskId || Boolean(startingTaskId)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isStarting ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      Starting...
+                    </>
+                  ) : (
+                    <>
+                      <Play size={15} fill="currentColor" />
+                      Start Task
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Audio playback */}
         {!isUser && onPlayAudio && (
           <button
             type="button"

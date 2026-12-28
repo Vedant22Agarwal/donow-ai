@@ -27,8 +27,78 @@ import {
 } from "../../services/voiceService.js";
 
 import { playBase64Audio, stopAudio } from "../../utils/audio.js";
+import { getTasks, updateTask } from "../../services/taskService.js";
 
 const MAX_TRANSLATION_CHARS = 900;
+
+// Keep recommendation cards in sync with the authoritative task records.
+const extractTasks = (response) => {
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.tasks)) return response.tasks;
+  if (Array.isArray(response?.data?.tasks)) return response.data.tasks;
+  if (Array.isArray(response?.data)) return response.data;
+  return [];
+};
+
+const hydrateMessagesWithTaskStatuses = (conversationMessages, tasks) => {
+  const taskById = new Map(
+    tasks
+      .filter((task) => task?._id || task?.id)
+      .map((task) => [String(task._id || task.id), task]),
+  );
+
+  const syncRecommendedTask = (recommendedTask) => {
+    if (!recommendedTask) return recommendedTask;
+
+    const taskId = recommendedTask.id || recommendedTask._id;
+    if (!taskId) return recommendedTask;
+
+    const latestTask = taskById.get(String(taskId));
+    if (!latestTask) return recommendedTask;
+
+    return {
+      ...recommendedTask,
+      status: latestTask.status || recommendedTask.status,
+      actualDuration: latestTask.actualDuration ?? recommendedTask.actualDuration,
+      completedAt: latestTask.completedAt ?? recommendedTask.completedAt,
+    };
+  };
+
+  return conversationMessages.map((message) => {
+    const decision = message?.decision;
+    if (!decision) return message;
+
+    const taskEvaluation = decision.taskEvaluation;
+    const decisionData = decision.decision;
+
+    const updatedEvaluationTask = syncRecommendedTask(
+      taskEvaluation?.recommendedTask,
+    );
+    const updatedDecisionTask = syncRecommendedTask(
+      decisionData?.recommendedTask,
+    );
+
+    if (
+      updatedEvaluationTask === taskEvaluation?.recommendedTask &&
+      updatedDecisionTask === decisionData?.recommendedTask
+    ) {
+      return message;
+    }
+
+    return {
+      ...message,
+      decision: {
+        ...decision,
+        taskEvaluation: taskEvaluation
+          ? { ...taskEvaluation, recommendedTask: updatedEvaluationTask }
+          : taskEvaluation,
+        decision: decisionData
+          ? { ...decisionData, recommendedTask: updatedDecisionTask }
+          : decisionData,
+      },
+    };
+  });
+};
 
 const SUPPORTED_LANGUAGES = [
   { code: "auto", label: "Auto-detect" },
@@ -169,45 +239,25 @@ const translateMarkdown = async ({ input, sourceLanguage, targetLanguage }) => {
 
   return translatedLines.join("\n");
 };
+
 const cleanTextForSpeech = (text) => {
-  return (
-    text
-      // Remove fenced code blocks (don't read code)
-      .replace(/```[\s\S]*?```/g, " ")
-
-      // Remove inline code markers, but preserve the words
-      .replace(/`([^`]+)`/g, "$1")
-
-      // Remove Markdown headings
-      .replace(/^\s{0,3}#{1,6}\s*/gm, "")
-
-      // Remove bold and italic markers
-      .replace(/\*\*(.*?)\*\*/gs, "$1")
-      .replace(/__(.*?)__/gs, "$1")
-      .replace(/(?<!\*)\*([^*\n]+)\*/g, "$1")
-      .replace(/(?<!_)_([^_\n]+)_(?!_)/g, "$1")
-
-      // Remove strikethrough markers
-      .replace(/~~(.*?)~~/gs, "$1")
-
-      // Remove blockquote markers
-      .replace(/^\s*>\s?/gm, "")
-
-      // Remove unordered and ordered list markers
-      .replace(/^\s*[-*+]\s+/gm, "")
-      .replace(/^\s*\d+[.)]\s+/gm, "")
-
-      // Remove Markdown link syntax, preserve link text
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-
-      // Remove horizontal rules
-      .replace(/^\s*([-*_]){3,}\s*$/gm, "")
-
-      // Clean excess whitespace
-      .replace(/[ \t]{2,}/g, " ")
-      .replace(/\n{2,}/g, ". ")
-      .trim()
-  );
+  return text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+    .replace(/\*\*(.*?)\*\*/gs, "$1")
+    .replace(/__(.*?)__/gs, "$1")
+    .replace(/(?<!\*)\*([^*\n]+)\*/g, "$1")
+    .replace(/(?<!_)_([^_\n]+)_(?!_)/g, "$1")
+    .replace(/~~(.*?)~~/gs, "$1")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*\d+[.)]\s+/gm, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^\s*([-*_]){3,}\s*$/gm, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{2,}/g, ". ")
+    .trim();
 };
 
 const Assistant = () => {
@@ -219,6 +269,8 @@ const Assistant = () => {
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
+
+  const [startingTaskId, setStartingTaskId] = useState(null);
 
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -301,6 +353,7 @@ const Assistant = () => {
     setError("");
     setIsSending(false);
     setIsLoadingMessages(false);
+    setStartingTaskId(null);
     setSidebarOpen(false);
   };
 
@@ -319,15 +372,32 @@ const Assistant = () => {
     setError("");
     setIsSending(false);
     setIsLoadingMessages(true);
+    setStartingTaskId(null);
     setSidebarOpen(false);
 
     try {
-      const data = await getAssistantConversation(conversationId);
+      // Load the conversation and current task records together. The task API
+      // is the source of truth for status; saved assistant messages can contain
+      // an older recommendation snapshot.
+      const [data, tasksResponse] = await Promise.all([
+        getAssistantConversation(conversationId),
+        getTasks().catch((taskError) => {
+          // A task-sync failure should not prevent the chat history from opening.
+          console.error("Unable to refresh task statuses:", taskError);
+          return [];
+        }),
+      ]);
 
       if (requestId !== requestIdRef.current) return;
 
-      // Always display the exact content and language saved in the database.
-      setMessages(data.messages || []);
+      const conversationMessages = Array.isArray(data?.messages)
+        ? data.messages
+        : [];
+      const latestTasks = extractTasks(tasksResponse);
+
+      setMessages(
+        hydrateMessagesWithTaskStatuses(conversationMessages, latestTasks),
+      );
     } catch (err) {
       if (requestId !== requestIdRef.current) return;
 
@@ -350,8 +420,6 @@ const Assistant = () => {
 
     const requestId = requestIdRef.current;
     const previousConversationId = activeConversationId;
-
-    // Capture the selection for this response.
     const selectedLanguage = preferredLanguage;
 
     setError("");
@@ -369,7 +437,7 @@ const Assistant = () => {
     let messagePersisted = false;
 
     try {
-      // STEP 1: Translate user input into English for AI processing.
+      // STEP 1: Translate user input into English.
       let englishMessage = trimmedMessage;
       let detectedLanguage = "en-IN";
 
@@ -397,7 +465,9 @@ const Assistant = () => {
         );
       }
 
-      if (!englishMessage?.trim()) englishMessage = trimmedMessage;
+      if (!englishMessage?.trim()) {
+        englishMessage = trimmedMessage;
+      }
 
       // STEP 2: Generate assistant response.
       const data = await sendAssistantMessage({
@@ -416,6 +486,11 @@ const Assistant = () => {
 
       messagePersisted = true;
 
+      console.log("Assistant response:", {
+        responseType: data.responseType,
+        decision: data.decision,
+      });
+
       const savedUserMessage = data.userMessage || {
         ...optimisticMessage,
         _id: data.userMessageId || optimisticMessage._id,
@@ -428,7 +503,7 @@ const Assistant = () => {
 
       let finalReply = data.reply;
 
-      // STEP 3: Translate only this newly generated response if necessary.
+      // STEP 3: Translate assistant response.
       if (responseLanguage !== "en-IN") {
         try {
           finalReply = await translateMarkdown({
@@ -455,26 +530,42 @@ const Assistant = () => {
       const assistantMessageId =
         data.assistantMessageId || data.assistantMessage?._id;
 
-      // STEP 4: Persist the final response in its actual generated language.
-      if (assistantMessageId) {
-        await updateAssistantMessageContent({
-          conversationId: data.conversationId,
-          messageId: assistantMessageId,
-          content: finalReply,
-          language: responseLanguage,
-        });
+      // STEP 4: Persist translated content.
+      if (assistantMessageId && finalReply !== data.reply) {
+        try {
+          await updateAssistantMessageContent({
+            conversationId: data.conversationId,
+            messageId: assistantMessageId,
+            content: finalReply,
+            language: responseLanguage,
+          });
+        } catch (persistenceError) {
+          console.error(
+            "Unable to persist translated response:",
+            persistenceError,
+          );
+
+          setError(
+            "Your response was generated, but its translated version could not be saved. The conversation may show the original language when reopened.",
+          );
+        }
       }
 
       if (requestId !== requestIdRef.current) return;
 
+      // STEP 5: Build assistant message with structured decision.
       const assistantMessage = {
         ...(data.assistantMessage || {}),
         _id: assistantMessageId || `assistant-${Date.now()}`,
         role: "assistant",
         content: finalReply,
         language: responseLanguage,
+        responseType: data.responseType || "conversation",
+        decision: data.decision || null,
         createdAt: data.assistantMessage?.createdAt || new Date().toISOString(),
       };
+
+      console.log("Structured assistant message:", assistantMessage);
 
       setActiveConversationId(data.conversationId);
 
@@ -485,7 +576,6 @@ const Assistant = () => {
         assistantMessage,
       ]);
 
-      // STEP 5: Refresh sidebar.
       loadConversations({ silent: true });
     } catch (err) {
       if (requestId !== requestIdRef.current) return;
@@ -510,6 +600,84 @@ const Assistant = () => {
     }
   };
 
+  const handleStartTask = async (taskId) => {
+    try {
+      setStartingTaskId(taskId);
+      setError("");
+
+      const response = await updateTask(taskId, {
+        status: "in_progress",
+      });
+
+      if (!response.success) {
+        throw new Error(response.message || "Failed to start task");
+      }
+
+      setMessages((prevMessages) =>
+        prevMessages.map((message) => {
+          const decision = message.decision;
+
+          if (!decision) return message;
+
+          const taskEvaluation = decision.taskEvaluation;
+          const decisionData = decision.decision;
+
+          const evaluationTask = taskEvaluation?.recommendedTask;
+          const decisionTask = decisionData?.recommendedTask;
+
+          const matchesTask =
+            evaluationTask?.id === taskId ||
+            evaluationTask?._id === taskId ||
+            decisionTask?.id === taskId ||
+            decisionTask?._id === taskId;
+
+          if (!matchesTask) return message;
+
+          return {
+            ...message,
+            decision: {
+              ...decision,
+
+              taskEvaluation: taskEvaluation
+                ? {
+                    ...taskEvaluation,
+                    recommendedTask: evaluationTask
+                      ? {
+                          ...evaluationTask,
+                          status: "in_progress",
+                        }
+                      : evaluationTask,
+                  }
+                : taskEvaluation,
+
+              decision: decisionData
+                ? {
+                    ...decisionData,
+                    recommendedTask: decisionTask
+                      ? {
+                          ...decisionTask,
+                          status: "in_progress",
+                        }
+                      : decisionTask,
+                  }
+                : decisionData,
+            },
+          };
+        }),
+      );
+    } catch (error) {
+      console.error("Start task error:", error);
+
+      setError(
+        error.response?.data?.message ||
+          error.message ||
+          "Unable to start task.",
+      );
+    } finally {
+      setStartingTaskId(null);
+    }
+  };
+
   const handlePlayAudio = async (text, messageId) => {
     const requestId = ++audioRequestIdRef.current;
 
@@ -518,8 +686,8 @@ const Assistant = () => {
 
     try {
       const message = messages.find((item) => item._id === messageId);
-      const languageCode = message?.language || "en-IN";
 
+      const languageCode = message?.language || "en-IN";
       const speechText = cleanTextForSpeech(text);
 
       if (!speechText.trim()) {
@@ -562,6 +730,7 @@ const Assistant = () => {
         setMessages([]);
         setIsSending(false);
         setIsLoadingMessages(false);
+        setStartingTaskId(null);
         setError("");
       }
     } catch (err) {
@@ -674,6 +843,7 @@ const Assistant = () => {
             className="mx-3 mt-3 flex shrink-0 items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2.5 text-sm text-red-500 sm:mx-5"
           >
             <AlertCircle size={17} className="mt-0.5 shrink-0" />
+
             <p className="min-w-0 flex-1 break-words">{error}</p>
 
             <button
@@ -739,6 +909,8 @@ const Assistant = () => {
                   onPlayAudio={handlePlayAudio}
                   onStopAudio={handleStopAudio}
                   isSpeaking={speakingMessageId === message._id}
+                  startingTaskId={startingTaskId}
+                  onStartTask={handleStartTask}
                 />
               ))
             )}

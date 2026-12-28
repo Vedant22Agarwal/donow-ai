@@ -1,3 +1,4 @@
+
 import api from "./api";
 
 export const sendAssistantMessage = async ({
@@ -49,4 +50,14 @@ export const deleteAssistantConversation = async (conversationId) => {
   );
 
   return response.data;
+};
+
+// Sarvam Prism: structured decision evaluation.
+export const evaluateDecision = async ({ state, questions }) => {
+  const response = await api.post("/assistant/evaluate", {
+    state,
+    questions,
+  });
+
+  return response.data.data;
 };

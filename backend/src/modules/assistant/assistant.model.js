@@ -26,6 +26,19 @@ const messageSchema = new mongoose.Schema(
       default: "en-IN",
     },
 
+    // Identifies the kind of assistant response.
+    responseType: {
+      type: String,
+      enum: ["conversation", "decision"],
+      default: undefined,
+    },
+
+    // Stores the complete structured decision result.
+    decision: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+
     createdAt: {
       type: Date,
       default: Date.now,

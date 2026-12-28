@@ -2,12 +2,23 @@ import mongoose from "mongoose";
 import AssistantConversation from "./assistant.model.js";
 import { generateAssistantResponse } from "./assistant.service.js";
 
+import { orchestrateDecision } from "./decision-orchestrator.service.js";
+import { composeDecisionResponse } from "./decision-response.service.js";
+
 const MAX_MESSAGE_LENGTH = 5000;
 
 export const sendMessage = async (req, res) => {
   try {
-    const { conversationId, message, originalMessage, language } = req.body;
+    const {
+      conversationId,
+      message,
+      originalMessage,
+      language,
+      additionalContext = {},
+      inputType = "text",
+    } = req.body;
 
+    // 1. Validate user message.
     if (typeof message !== "string" || !message.trim()) {
       return res.status(400).json({
         success: false,
@@ -37,11 +48,30 @@ export const sendMessage = async (req, res) => {
       });
     }
 
+    if (!["text", "voice"].includes(inputType)) {
+      return res.status(400).json({
+        success: false,
+        message: "Input type must be text or voice.",
+      });
+    }
+
+    if (
+      typeof additionalContext !== "object" ||
+      additionalContext === null ||
+      Array.isArray(additionalContext)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Additional context must be an object.",
+      });
+    }
+
     const responseLanguage =
       typeof language === "string" && language.trim()
         ? language.trim()
         : "auto";
 
+    // 2. Find or create conversation.
     let conversation;
 
     if (conversationId) {
@@ -64,68 +94,118 @@ export const sendMessage = async (req, res) => {
       });
     }
 
+    // 3. Build conversation history.
     const history = conversation.messages.map((item) => ({
       role: item.role,
       content: item.content,
     }));
 
-    const userMessageForAI = {
+    const currentUserMessage = {
       role: "user",
       content: message.trim(),
     };
 
-    const aiResponse = await generateAssistantResponse({
-      messages: [...history, userMessageForAI],
+    const messages = [...history, currentUserMessage];
+
+    // 4. Detect intent and run decision orchestration.
+    const decisionResult = await orchestrateDecision({
+      userId: req.user._id,
+      messages,
       language: responseLanguage,
+      additionalContext,
     });
 
-    if (!aiResponse?.content?.trim()) {
-      throw new Error("The Assistant returned an empty response.");
+    let assistantContent;
+    let responseType;
+
+    // 5. Route based on detected intent.
+    if (decisionResult.status === "conversation") {
+      // Ordinary conversation: use Sarvam 105B.
+      const aiResponse = await generateAssistantResponse({
+        messages,
+        language: responseLanguage,
+      });
+
+      assistantContent = aiResponse?.content?.trim();
+
+      if (!assistantContent) {
+        throw new Error("The Assistant returned an empty response.");
+      }
+
+      responseType = "conversation";
+    } else {
+      // Decision: use the structured Prism result.
+      assistantContent = composeDecisionResponse(decisionResult);
+
+      if (!assistantContent?.trim()) {
+        throw new Error("Unable to compose the decision response.");
+      }
+
+      responseType = "decision";
     }
 
+    // 6. Save user and assistant messages.
     conversation.messages.push({
       role: "user",
       content: savedMessage,
-      inputType: "text",
+      inputType,
       language: responseLanguage,
     });
 
     conversation.messages.push({
       role: "assistant",
-      content: aiResponse.content,
+      content: assistantContent,
       language: responseLanguage,
+      responseType,
+      decision: responseType === "decision" ? decisionResult : null,
     });
 
     conversation.lastMessageAt = new Date();
 
     await conversation.save();
 
+    // 7. Get saved messages.
     const savedUserMessage =
       conversation.messages[conversation.messages.length - 2];
 
     const savedAssistantMessage =
       conversation.messages[conversation.messages.length - 1];
 
+    // 8. Return response.
     return res.status(200).json({
       success: true,
       message: "Assistant response generated successfully.",
       data: {
         conversationId: conversation._id,
         title: conversation.title,
+
+        responseType,
+
         userMessageId: savedUserMessage._id,
         assistantMessageId: savedAssistantMessage._id,
+
         userMessage: savedUserMessage,
         assistantMessage: savedAssistantMessage,
-        reply: aiResponse.content,
-        model: aiResponse.model,
+
+        reply: assistantContent,
+
+        decision: responseType === "decision" ? decisionResult : null,
       },
     });
   } catch (error) {
     console.error("Assistant send message error:", error);
 
-    return res.status(500).json({
+    const status =
+      Number.isInteger(error.statusCode) &&
+      error.statusCode >= 400 &&
+      error.statusCode < 600
+        ? error.statusCode
+        : 500;
+
+    return res.status(status).json({
       success: false,
       message: error.message || "Unable to generate assistant response.",
+      code: error.code ?? null,
     });
   }
 };
