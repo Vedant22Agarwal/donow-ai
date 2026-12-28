@@ -1,19 +1,31 @@
 import express from "express";
 import multer from "multer";
-import  protect  from "../../middleware/auth.middleware.js";
+import protect from "../../middleware/auth.middleware.js";
+
 import {
   transcribeAudioController,
   generateSpeechController,
 } from "./voice.controller.js";
+
 import { translateTextController } from "./translation.controller.js";
-import { dictateAudioController } from "./dictate.controller.js";
+
+import {
+  dictateAudioController,
+  createDictateJobController,
+  getDictateJobController,
+} from "./dictate.controller.js";
 
 const router = express.Router();
 
+// Configurable upload limit.
+const MAX_AUDIO_SIZE =
+  Number(process.env.SARVAM_DICTATE_MAX_UPLOAD_BYTES) || 99614720;
+
+// Audio upload configuration.
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024,
+    fileSize: MAX_AUDIO_SIZE,
   },
   fileFilter: (req, file, cb) => {
     const allowedTypes = [
@@ -31,24 +43,33 @@ const upload = multer({
       return cb(null, true);
     }
 
-    cb(new Error("Unsupported audio format"));
+    return cb(new Error("Unsupported audio format"));
   },
 });
 
+// All voice routes require authentication.
 router.use(protect);
 
+// Saaras speech-to-text.
+router.post("/transcribe", upload.single("audio"), transcribeAudioController);
+
+// Dictate synchronous transcription (short recordings).
+router.post("/dictate", upload.single("audio"), dictateAudioController);
+
+// Dictate asynchronous transcription (long recordings).
 router.post(
-  "/transcribe",
+  "/dictate/jobs",
   upload.single("audio"),
-  transcribeAudioController
-);
-router.post(
-  "/dictate",
-  upload.single("audio"),
-  dictateAudioController
+  createDictateJobController,
 );
 
+// Retrieve asynchronous Dictate job status.
+router.get("/dictate/jobs/:jobId", getDictateJobController);
+
+// Bulbul text-to-speech.
 router.post("/synthesize", generateSpeechController);
+
+// Mayura text translation.
 router.post("/translate", translateTextController);
 
 export default router;
