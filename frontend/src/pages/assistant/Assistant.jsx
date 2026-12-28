@@ -404,7 +404,8 @@ const Assistant = () => {
         conversationId: previousConversationId,
         message: englishMessage,
         originalMessage: trimmedMessage,
-        language: "auto",
+        language:
+          selectedLanguage === "auto" ? detectedLanguage : selectedLanguage,
       });
 
       if (requestId !== requestIdRef.current) return;

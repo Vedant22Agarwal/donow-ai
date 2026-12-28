@@ -1,7 +1,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Mic, Paperclip, Send, Square, Loader2 } from "lucide-react";
-import api from "../../services/api";
+import api from "../../services/api.js";
 
 const MAX_RECORDING_SECONDS = 25;
 

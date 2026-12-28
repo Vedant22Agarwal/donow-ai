@@ -37,6 +37,11 @@ export const sendMessage = async (req, res) => {
       });
     }
 
+    const responseLanguage =
+      typeof language === "string" && language.trim()
+        ? language.trim()
+        : "auto";
+
     let conversation;
 
     if (conversationId) {
@@ -71,7 +76,7 @@ export const sendMessage = async (req, res) => {
 
     const aiResponse = await generateAssistantResponse({
       messages: [...history, userMessageForAI],
-      language: language || "auto",
+      language: responseLanguage,
     });
 
     if (!aiResponse?.content?.trim()) {
@@ -82,13 +87,13 @@ export const sendMessage = async (req, res) => {
       role: "user",
       content: savedMessage,
       inputType: "text",
-      language: language || "auto",
+      language: responseLanguage,
     });
 
     conversation.messages.push({
       role: "assistant",
       content: aiResponse.content,
-      language: "en-IN",
+      language: responseLanguage,
     });
 
     conversation.lastMessageAt = new Date();

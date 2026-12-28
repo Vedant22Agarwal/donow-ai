@@ -19,7 +19,7 @@ COMMUNICATION:
 - Keep responses concise, clear and structured.
 - Avoid unnecessary motivational speeches.
 - Ask clarifying questions when important information is missing.
-- Support English, Hindi and natural code-mixed conversations.
+- Support multilingual and natural code-mixed conversations.
 - Do not force users into a particular domain or profession.
 
 RESPONSE FORMATTING RULES:
@@ -49,7 +49,7 @@ const MAX_HISTORY_MESSAGES = 20;
 
 export const generateAssistantResponse = async ({
   messages,
-  language = "English",
+  language = "auto",
 }) => {
   if (!Array.isArray(messages) || messages.length === 0) {
     throw new Error("Conversation messages are required.");
@@ -68,17 +68,36 @@ export const generateAssistantResponse = async ({
     throw new Error("No valid conversation messages found.");
   }
 
+  const normalizedLanguage =
+    typeof language === "string" && language.trim() ? language.trim() : "auto";
+
+  const languageInstruction =
+    normalizedLanguage.toLowerCase() === "auto"
+      ? `
+- Detect the language of the latest user message.
+- Respond in that language.
+- Preserve natural code-mixing when appropriate.
+`
+      : `
+- Respond entirely in the language identified by the language code "${normalizedLanguage}".
+- Do not switch languages based on previous conversation messages.
+- Do not switch languages unless the user explicitly requests it.
+`;
+
   const formattedMessages = [
     {
       role: "system",
       content: `${SYSTEM_PROMPT}
 
-USER'S LANGUAGE MODE:
-${language}
+RESPONSE LANGUAGE INSTRUCTION:
+${languageInstruction}
 
-If the mode is "auto", detect the language of the latest user message.
-Respond in that language and preserve natural code-mixing when appropriate.
-If the user explicitly requests another language, follow that request.`,
+ADDITIONAL LANGUAGE RULES:
+- The selected response language takes priority over previous conversation messages.
+- Do not infer the response language from older messages.
+- Keep technical terms, programming keywords and code identifiers unchanged when appropriate.
+- Follow the user's explicit language preference.
+`,
     },
     ...validMessages.map((message) => ({
       role: message.role,

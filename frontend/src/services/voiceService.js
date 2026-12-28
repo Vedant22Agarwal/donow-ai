@@ -36,3 +36,25 @@ export const translateText = async ({
 
   return response.data.data;
 };
+
+
+export const dictateAudio = async ({
+  audio,
+  languageCode,
+}) => {
+  if (!audio) {
+    throw new Error("Audio recording is required.");
+  }
+
+  const formData = new FormData();
+
+  formData.append("audio", audio, audio.name || "dictation.webm");
+
+  if (languageCode) {
+    formData.append("languageCode", languageCode);
+  }
+
+  const response = await api.post("/voice/dictate", formData);
+
+  return response.data.data;
+};
