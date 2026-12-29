@@ -19,6 +19,8 @@ import VoiceAgent from "./components/voice/VoiceAgent.jsx";
 
 import Focus from "./pages/focus/Focus.jsx";
 
+import ContentStudio from "./pages/content-studio/ContentStudio.jsx";
+
 import Login from "./pages/auth/Login.jsx";
 import Signup from "./pages/auth/Signup.jsx";
 import { useAuth } from "./context/AuthContext.jsx";
@@ -86,6 +88,7 @@ function App() {
           <Route path="/voice-test" element={<VoiceAgent />} />
 
           <Route path="/documents" element={<Documents />} />
+          <Route path="/content-studio" element={<ContentStudio />} />
           
           <Route path="/settings" element={<Settings />} />
         </Route>

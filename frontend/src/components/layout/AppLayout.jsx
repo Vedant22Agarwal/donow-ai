@@ -16,6 +16,7 @@ import {
   LogOut,
   Sun,
   Moon,
+  Clapperboard,
 } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
@@ -29,6 +30,7 @@ const navigation = [
   { name: "Focus", short: "Focus", path: "/focus", icon: Timer },
   { name: "Assistant", short: "Chat", path: "/assistant", icon: MessageCircle },
   { name: "Voice", short: "Voice", path: "/voice-test", icon: Mic },
+  { name: "Content Studio", short: "Studio", path: "/content-studio", icon: Clapperboard},
 ];
 
 function AppLayout() {
@@ -298,7 +300,7 @@ function AppLayout() {
       {/* Mobile Bottom Navigation */}
       {!isAssistant && (
         <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] px-1 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
-          <div className="grid grid-cols-7 gap-0.5">
+<div className="grid grid-cols-4 sm:grid-cols-8 gap-0.5">
             {navigation.map(({ name, short, path, icon: Icon }) => (
               <NavLink
                 key={path}
