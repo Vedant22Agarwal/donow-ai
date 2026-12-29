@@ -10,11 +10,13 @@ import assistantRoutes from "../modules/assistant/assistant.routes.js";
 import documentRoutes from "../modules/documents/document.routes.js";
 import voiceAgentRoutes from "../modules/voice-agent/voice-agent.routes.js";
 import contentStudioRoutes from "../modules/content-studio/content-studio.routes.js";
+import userRoutes from "../modules/users/user.routes.js";
 
 const router = express.Router();
 
 // Authentication routes
 router.use("/auth", authRoutes);
+router.use("/users", userRoutes);
 
 // Goal management routes
 router.use("/goals", goalRoutes);

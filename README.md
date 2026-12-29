@@ -4,9 +4,24 @@
 
 **Stop procrastinating. Start doing now.**
 
-DoNow AI is an AI-powered execution assistant that helps students and working professionals overcome procrastination. It transforms vague goals into actionable tasks, intelligently prioritizes work, helps users plan their day, and adapts schedules as priorities change.
+<p align="center">
+  <strong>An AI-powered execution assistant that turns intentions into action.</strong>
+</p>
+
+DoNow AI helps students and working professionals overcome procrastination by transforming vague goals into actionable tasks, intelligently prioritizing work, planning daily schedules, and adapting plans as priorities change.
 
 Built for the **Sarvam AI Year-End Hackathon — Track 5: Stop Procrastinating**.
+
+---
+
+## 🌐 Live Application
+
+| Resource | Link |
+|---|---|
+| 🚀 Live Frontend | [Visit DoNow AI](https://donow-ai.vercel.app/) |
+| ⚙️ Backend API | [Backend API](https://donow-ai-backend.onrender.com) |
+| 📦 GitHub Repository | [DoNow AI](https://github.com/Vedant22Agarwal/donow-ai) |
+| 🎬 Demo Video | [Demo](https://drive.google.com/file/d/1_N_dnje8yIl2R6okVIiS2VaKpOo7TmUq/view?usp=sharing) |
 
 ---
 
@@ -21,6 +36,8 @@ People often struggle with:
 - Managing competing priorities and deadlines.
 - Staying consistent with their plans.
 - Adjusting schedules when things don't go as expected.
+
+Traditional productivity tools help people organize tasks, but they don't actively help them overcome the gap between planning and execution.
 
 ## 💡 Our Solution
 
@@ -48,7 +65,7 @@ Users can express their goals through natural language or voice. The AI understa
 
 Sarvam AI is at the heart of DoNow AI, powering its intelligence, decision-making, and voice capabilities.
 
-| Sarvam product | Integration in DoNow AI |
+| Sarvam Product | Integration in DoNow AI |
 |---|---|
 | Sarvam 105B | Natural-language understanding and AI reasoning |
 | Sarvam Prism | Intelligent evaluation and decision-making |
@@ -102,13 +119,14 @@ flowchart TD
 - React.js
 - Vite
 - JavaScript
+- Axios
 
 ### Backend
 - Node.js
 - Express.js
 - JavaScript (ES Modules)
 - REST APIs
-- JWT authentication with cookies
+- JWT authentication with HTTP-only cookies
 
 ### Database
 - MongoDB Atlas
@@ -122,6 +140,11 @@ flowchart TD
 - Dictate
 - Voice Agents
 - Content Studio
+
+### Deployment
+- Vercel — Frontend
+- Render — Backend
+- MongoDB Atlas — Database
 
 ---
 
@@ -268,7 +291,7 @@ DoNow AI uses environment variables for backend configuration, database connecti
 | `SARVAM_DICTATE_MODEL` | Dictate model |
 | `SARVAM_DICTATE_TIMEOUT` | Dictate request timeout |
 | `SARVAM_DICTATE_JOB_TIMEOUT` | Dictate job timeout |
-| `SARVAM_DICTATE_MAX_UPLOAD_BYTES` | Maximum Dictate upload size in bytes |
+| `SARVAM_DICTATE_MAX_UPLOAD_BYTES` | Maximum Dictate upload size |
 | `SARVAM_PRISM_MODEL` | Prism evaluation model |
 | `SARVAM_PRISM_TIMEOUT` | Prism request timeout |
 | `SARVAM_VOICE_AGENT_API_KEY` | Voice Agents API authentication |
@@ -284,8 +307,8 @@ DoNow AI uses environment variables for backend configuration, database connecti
 When deploying:
 
 - Set backend variables in the Render environment dashboard.
-- Set `CLIENT_URL` to the deployed frontend origin.
-- Set `VITE_API_URL` to the deployed backend API base URL.
+- Set `CLIENT_URL` to `https://donow-ai.vercel.app`.
+- Set `VITE_API_URL` to `https://donow-ai-backend.onrender.com/api`.
 - Use your production MongoDB Atlas connection string.
 - Use a strong production JWT secret.
 - Configure the Sarvam credentials and model identifiers required by the backend.
@@ -303,19 +326,15 @@ When deploying:
 
 ## 🚀 Deployment
 
-Planned production architecture:
+The application uses an independently deployed frontend and backend.
 
-| Component | Hosting |
-|---|---|
-| Frontend | Vercel |
-| Backend | Render |
-| Database | MongoDB Atlas |
+| Component | Hosting | Deployment URL |
+|---|---|---|
+| Frontend | Vercel | [donow-ai.vercel.app](https://donow-ai.vercel.app/) |
+| Backend | Render | [donow-ai-backend.onrender.com](https://donow-ai-backend.onrender.com) |
+| Database | MongoDB Atlas | Private connection |
 
-The frontend and backend are deployed independently and communicate through the production API URL.
-
-**Live application:** Coming soon.
-
-**Demo video:** Coming soon.
+The frontend and backend communicate through the production API URL.
 
 ---
 
@@ -333,7 +352,7 @@ DoNow AI is being developed with the following judging criteria in mind.
 
 ### Project Score
 
-| Evaluation criterion | Maximum |
+| Evaluation Criterion | Maximum |
 |---|---:|
 | Does it work? | 10 |
 | Sarvam depth | 10 |
@@ -362,9 +381,8 @@ It is an intelligent execution companion that helps people move from deciding wh
 
 B.Tech | IIT (ISM) Dhanbad
 
-[GitHub Profile](https://github.com/Vedant22Agarwal)
-
-[Project Repository](https://github.com/Vedant22Agarwal/donow-ai)
+- [GitHub Profile](https://github.com/Vedant22Agarwal)
+- [Project Repository](https://github.com/Vedant22Agarwal/donow-ai)
 
 ---
 

@@ -20,6 +20,7 @@ import VoiceAgent from "./components/voice/VoiceAgent.jsx";
 import Focus from "./pages/focus/Focus.jsx";
 
 import ContentStudio from "./pages/content-studio/ContentStudio.jsx";
+import Settings from "./pages/settings/Settings.jsx";
 
 import Login from "./pages/auth/Login.jsx";
 import Signup from "./pages/auth/Signup.jsx";
@@ -52,10 +53,6 @@ function GuestRoute() {
   if (loading) return <AuthLoader />;
 
   return user ? <Navigate to="/" replace /> : <Outlet />;
-}
-
-function Settings() {
-  return <div className="p-6 text-white">Settings page coming soon.</div>;
 }
 
 function App() {
