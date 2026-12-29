@@ -7,6 +7,8 @@ import {
   InteractionType,
 } from "@sarvam/voice-agents-sdk/browser";
 
+const API_BASE_URL = import.meta.env.VITE_API_URL;
+
 const VOICE_AGENT_CONFIG = {
   org_id: "01a2a724-1b1b-7247-9a0c-59663aae7059",
   workspace_id: "01a2a724-1b21-7e5b-8b10-843c8afe0e82",
@@ -155,7 +157,7 @@ export default function VoiceAgent() {
     try {
       agent = new ConversationAgent({
         apiKey: "backend-proxy",
-        baseUrl: "/api/voice-agent/",
+        baseUrl: `${API_BASE_URL}/voice-agent/`,
         config: VOICE_AGENT_CONFIG,
         audioInterface: new BrowserAudioInterface(),
 
